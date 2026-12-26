@@ -4,7 +4,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { randomSeed } from "@/lib/exam/batch";
 import { drawableQuestions, drawQuestions } from "@/lib/exam/draft";
 import type { ExamDraft, QuestionPick } from "@/lib/exam/types";
-import { cellKey, chaptersOf, countCells, PickError, spread } from "@/lib/pick";
+import { cellKey, chapterOf, chaptersOf, countCells, PickError, planFor, spread } from "@/lib/pick";
 import { NumberField } from "./number-field";
 import { DIFFICULTIES } from "./question-card";
 
@@ -77,10 +77,12 @@ export function PickDialog({ draft, onPick, onClose }: PickDialogProps) {
     change(levels.reduce((all, l) => spreadLevel(all, l.id, levelTotal(l.id), without), counts));
   };
 
+  const plan = chapters.flatMap((chapter) =>
+    levels.map(({ id }) => ({ chapter, difficulty: id, count: countIn(counts, chapter, id) })),
+  );
+  const usable = bank.filter((q) => !skipped.has(chapterOf(q)));
+
   const pick = () => {
-    const plan = chapters.flatMap((chapter) =>
-      levels.map(({ id }) => ({ chapter, difficulty: id, count: countIn(counts, chapter, id) })),
-    );
     try {
       onPick(drawQuestions(draft, plan, seed.trim() || randomSeed()));
     } catch (e) {
@@ -105,11 +107,13 @@ export function PickDialog({ draft, onPick, onClose }: PickDialogProps) {
       )}
       <p className="text-muted mb-3 text-sm">
         {chapters.length > 1
-          ? "Nhập tổng số câu ở dòng đầu, web tự chia đều cho các chương. Có thể sửa từng ô hoặc bỏ chọn chương không ra."
-          : "Nhập số câu cần rút ở mỗi mức độ."}
+          ? "Nhập số câu ở dòng đầu, cả đề hoặc từng mức độ, web tự chia đều cho các chương. Có thể sửa từng ô hoặc bỏ chọn chương không ra."
+          : levels.length > 1
+            ? "Nhập số câu của cả đề hoặc của từng mức độ."
+            : "Nhập số câu cần rút."}
       </p>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto [&_.field]:px-1! [&_.field]:text-center [&_.field]:[appearance:textfield] [&_.field::-webkit-inner-spin-button]:appearance-none">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="bg-canvas">
@@ -121,7 +125,7 @@ export function PickDialog({ draft, onPick, onClose }: PickDialogProps) {
                   {id === null && levels.length === 1 ? "Số câu" : label}
                 </th>
               ))}
-              <th scope="col" className={`${cell} text-xs`}>
+              <th scope="col" className={`${cell} min-w-14 text-xs sm:min-w-20`}>
                 Tổng
               </th>
             </tr>
@@ -149,7 +153,27 @@ export function PickDialog({ draft, onPick, onClose }: PickDialogProps) {
                   </td>
                 );
               })}
-              <td className={`${cell} text-center text-base font-bold`}>{total}</td>
+              <td className={`${cell} text-center font-bold`}>
+                {levels.length > 1 ? (
+                  <>
+                    <label htmlFor={`${fieldId}-all`} className="sr-only">
+                      Tổng số câu cả đề
+                    </label>
+                    <NumberField
+                      id={`${fieldId}-all`}
+                      min={0}
+                      max={usable.length}
+                      value={total}
+                      onCommit={(count) =>
+                        change(new Map(planFor(usable, count, plan).map((c) => [cellKey(c), c.count])))
+                      }
+                    />
+                    <div className="text-muted mt-1 text-xs font-normal">có {usable.length}</div>
+                  </>
+                ) : (
+                  total
+                )}
+              </td>
             </tr>
             {chapters.length > 1 &&
               chapters.map((chapter, row) => (

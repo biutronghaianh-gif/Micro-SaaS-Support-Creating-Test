@@ -141,9 +141,13 @@ function update(state: Workspace, action: Action): Workspace {
       return withQuestions(state, () => action.questions);
     case "draft":
       return state.draft ? { ...state, draft: action.update(state.draft) } : state;
-    case "pick":
+    case "pick": {
       if (!state.draft) return state;
-      return { ...state, draft: { ...state.draft, pick: action.pick }, batch: null, shuffleError: null };
+      const draft = { ...state.draft, pick: action.pick };
+      const next = { ...state, draft, batch: null, shuffleError: null };
+      // Đổi câu ngay ở bước 3 thì trộn luôn để thấy đề mới.
+      return state.step === 3 && isReady(draft) ? shuffle(next, state.config, toSnapshot(draft)) : next;
+    }
     case "add":
       return withQuestions(state, (all) => [...all, blankQuestion(all)]);
     case "remove":
