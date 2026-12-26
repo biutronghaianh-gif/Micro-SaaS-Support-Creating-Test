@@ -51,6 +51,23 @@ export interface FileText {
   // Đáp án được tô màu có thêm dấu * phía trước.
   text: string;
   warnings: string[];
+  // Hình được nhắc tới trong text bằng thẻ [hình:id:rộngxcao].
+  images?: FileImage[];
+}
+
+export interface FileImage {
+  id: string;
+  bytes: Uint8Array;
+  type: string;
+  // Kích thước khi in, theo px.
+  width: number;
+  height: number;
+  // Phần hình bị cắt ở mỗi cạnh, từ 0 đến 1.
+  crop: { left: number; top: number; right: number; bottom: number };
+  // Số lần xoay 90 độ theo chiều kim đồng hồ.
+  turns: number;
+  flipX: boolean;
+  flipY: boolean;
 }
 
 export interface ParseOptions {
@@ -62,6 +79,8 @@ export interface ParseOptions {
 
 export interface ParseResult {
   exam: ParsedExam;
+  // Chương của từng câu trong exam.questions. Để riêng vì JSON chuẩn của đề không có trường này.
+  chapters: (string | null)[];
   passages: SharedPassage[];
   unassigned: UnassignedText[];
 }

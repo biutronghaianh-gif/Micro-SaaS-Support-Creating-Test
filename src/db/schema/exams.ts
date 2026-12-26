@@ -29,12 +29,17 @@ export const exams = pgTable(
       .notNull()
       .references(() => profiles.id, { onDelete: "cascade" }),
     title: text().notNull(),
+    schoolName: text("school_name").notNull().default(""),
     subject: text(),
     durationMinutes: integer("duration_minutes"),
     source: examSource().notNull().default("paste"),
     sourceFilePath: text("source_file_path"),
     status: examStatus().notNull().default("draft"),
     warnings: jsonb().$type<string[]>().notNull().default([]),
+    // Phần chữ trong file gốc không thuộc câu nào.
+    unassigned: jsonb().$type<string[]>().notNull().default([]),
+    // Cách rút câu từ ngân hàng, null là dùng hết các câu.
+    pick: jsonb(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -64,12 +69,15 @@ export const questionGroups = pgTable(
     examId: uuid("exam_id")
       .notNull()
       .references(() => exams.id, { onDelete: "cascade" }),
+    // Id trong bản nháp ("g1"), giữ nguyên vì snapshot của mã đề nhắc tới nó.
+    ref: text().notNull(),
     orderIndex: integer("order_index").notNull(),
     passage: text().notNull(),
     shuffleQuestions: boolean("shuffle_questions").notNull().default(true),
   },
   (t) => [
     unique("question_groups_id_exam_key").on(t.id, t.examId),
+    unique("question_groups_exam_ref_key").on(t.examId, t.ref),
     pgPolicy("own_all", { for: "all", to: authenticatedRole, using: ownsExam, withCheck: ownsExam }),
   ],
 );
@@ -82,10 +90,13 @@ export const questions = pgTable(
       .notNull()
       .references(() => exams.id, { onDelete: "cascade" }),
     groupId: uuid("group_id"),
+    // Id trong bản nháp ("q3"). Thuật toán trộn và số câu trong đoạn dùng chung dựa vào id này.
+    ref: text().notNull(),
     orderIndex: integer("order_index").notNull(),
     content: text().notNull(),
     questionType: questionType("question_type").notNull().default("single_choice"),
     difficulty: difficulty(),
+    chapter: text(),
     hasFormula: boolean("has_formula").notNull().default(false),
     explanation: text(),
     shuffleOptions: boolean("shuffle_options").notNull().default(true),
@@ -94,6 +105,7 @@ export const questions = pgTable(
   },
   (t) => [
     index("questions_group_idx").on(t.groupId),
+    unique("questions_exam_ref_key").on(t.examId, t.ref),
     check(
       "questions_short_answer_type",
       sql`${t.shortAnswer} is null or ${t.questionType} = 'short_answer'`,

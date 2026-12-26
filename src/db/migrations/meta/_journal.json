@@ -15,6 +15,27 @@
       "when": 1798174087991,
       "tag": "0001_constraints_and_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798279228553,
+      "tag": "0002_save_exam_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798279229049,
+      "tag": "0003_save_exam_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798279306457,
+      "tag": "0004_exam_images_bucket",
+      "breakpoints": true
     }
   ]
 }

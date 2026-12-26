@@ -1,7 +1,8 @@
 import type { AnswerSource, ParseResult } from "@/lib/parser";
+import { PICK_VERSION, pickQuestions, type PlanCell } from "@/lib/pick";
 import type { ExamSnapshot } from "@/lib/shuffle";
 import { findRanges, isCloze, renumberPassage } from "@/lib/passage";
-import type { DraftGroup, DraftQuestion, ExamDraft } from "./types";
+import type { DraftGroup, DraftQuestion, ExamDraft, QuestionPick } from "./types";
 
 export const MAX_OPTIONS = 8;
 const DEFAULT_DURATION = 45;
@@ -22,7 +23,10 @@ function dropWarnings(warning: string | null, pattern: RegExp): string | null {
 // Cảnh báo về từng câu đã hiện ngay ở câu đó.
 const ABOUT_QUESTIONS = /^(?:Câu \d|Tất cả \d+ câu)/u;
 
-export function draftFromParsed({ exam, passages, unassigned }: ParseResult, fallbackTitle = ""): ExamDraft {
+export function draftFromParsed(
+  { exam, chapters, passages, unassigned }: ParseResult,
+  fallbackTitle = "",
+): ExamDraft {
   const groupAt = (index: number) => {
     const at = passages.findIndex((p) => p.from <= index && index <= p.to);
     return at < 0 ? null : `g${at + 1}`;
@@ -39,6 +43,7 @@ export function draftFromParsed({ exam, passages, unassigned }: ParseResult, fal
       const numbers = new Map(p.numbers.map((number, k) => [number, p.from + k + 1]));
       return { id: `g${i + 1}`, passage: renumberPassage(p.text, numbers, isCloze(p.text, numbered)) };
     }),
+    pick: null,
     questions: exam.questions.map((q, i) => ({
       id: `q${i + 1}`,
       content: q.content,
@@ -49,6 +54,7 @@ export function draftFromParsed({ exam, passages, unassigned }: ParseResult, fal
       })),
       shuffleOptions: q.shuffle_options,
       difficulty: q.difficulty,
+      chapter: chapters[i] ?? null,
       explanation: q.explanation,
       warning: dropWarnings(q.warning, RECHECKED),
       groupId: groupAt(i),
@@ -90,6 +96,7 @@ export function blankQuestion(questions: readonly DraftQuestion[]): DraftQuestio
     options: Array.from({ length: 4 }, () => ({ content: "", isCorrect: false, isFixed: false })),
     shuffleOptions: true,
     difficulty: null,
+    chapter: null,
     explanation: null,
     warning: null,
     groupId: null,
@@ -161,7 +168,29 @@ export function removeGroup(draft: ExamDraft, id: string): ExamDraft {
   };
 }
 
-export function toSnapshot({ questions, groups }: Pick<ExamDraft, "questions" | "groups">): ExamSnapshot {
+// Những câu được phép rút. Nhóm có một câu còn lỗi thì cả nhóm chưa rút được.
+export function drawableQuestions(questions: readonly DraftQuestion[]): DraftQuestion[] {
+  const blocked = questions.filter((q) => problemsOf(q).length > 0);
+  const blockedGroups = new Set(blocked.map((q) => q.groupId).filter((id) => id !== null));
+  return questions.filter((q) => !blocked.includes(q) && !(q.groupId !== null && blockedGroups.has(q.groupId)));
+}
+
+// Ném PickError khi ngân hàng không đủ câu.
+export function drawQuestions(draft: ExamDraft, plan: readonly PlanCell[], seed: string): QuestionPick {
+  const cells = plan.filter((cell) => cell.count > 0);
+  return { version: PICK_VERSION, seed, plan: cells, ids: pickQuestions(drawableQuestions(draft.questions), cells, seed) };
+}
+
+// Những câu sẽ được trộn và in.
+export function chosenQuestions({ questions, pick }: Pick<ExamDraft, "questions" | "pick">): DraftQuestion[] {
+  if (pick === null) return questions;
+  const ids = new Set(pick.ids);
+  return questions.filter((q) => ids.has(q.id));
+}
+
+export function toSnapshot(draft: Pick<ExamDraft, "questions" | "groups" | "pick">): ExamSnapshot {
+  const { groups } = draft;
+  const questions = chosenQuestions(draft);
   return {
     groups: groups.flatMap(({ id, passage }) => {
       const members = questions.filter((q) => q.groupId === id);

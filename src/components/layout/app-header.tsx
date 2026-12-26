@@ -1,4 +1,5 @@
-import { Sparkles } from "lucide-react";
+import { CloudCheck, CloudUpload, FolderOpen, LogIn, Sparkles } from "lucide-react";
+import type { Account } from "@/hooks/use-auth";
 import type { Step } from "@/hooks/use-workspace";
 
 const STEPS = [
@@ -12,9 +13,17 @@ interface AppHeaderProps {
   questionCount: number | null;
   onStep: (step: Step) => void;
   onOpenAi: () => void;
+  account: Account | null | undefined;
+  onOpenAccount: () => void;
+  // null khi chưa có đề nào để lưu.
+  saveState: "unsaved" | "saving" | "saved" | null;
+  onSave: () => void;
 }
 
-export function AppHeader({ step, questionCount, onStep, onOpenAi }: AppHeaderProps) {
+const SAVE_LABELS = { unsaved: "Lưu đề", saving: "Đang lưu", saved: "Đã lưu" };
+
+export function AppHeader(props: AppHeaderProps) {
+  const { step, questionCount, onStep, onOpenAi, account, onOpenAccount, saveState, onSave } = props;
   return (
     <header className="border-line sticky top-0 z-30 border-b bg-white print:hidden">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 px-4 sm:px-6">
@@ -53,10 +62,34 @@ export function AppHeader({ step, questionCount, onStep, onOpenAi }: AppHeaderPr
           ))}
         </nav>
 
-        <button type="button" onClick={onOpenAi} className="btn btn-soft h-9 px-3 text-xs">
-          <Sparkles className="size-3.5" />
-          Tính năng AI
-        </button>
+        <div className="flex gap-1.5">
+          {saveState && (
+            <button
+              type="button"
+              disabled={saveState !== "unsaved"}
+              onClick={onSave}
+              className="btn btn-primary h-9 px-2.5 text-xs"
+            >
+              {saveState === "saved" ? <CloudCheck className="size-4" /> : <CloudUpload className="size-4" />}
+              {SAVE_LABELS[saveState]}
+            </button>
+          )}
+          <button type="button" onClick={onOpenAi} aria-label="Tính năng AI" className="btn btn-soft h-9 px-2.5 text-xs">
+            <Sparkles className="size-3.5" />
+            <span className="hidden lg:inline">Tính năng AI</span>
+          </button>
+          {account !== undefined && (
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              aria-label={account ? "Đề của tôi" : "Đăng nhập"}
+              className="btn btn-outline h-9 px-2.5 text-xs"
+            >
+              {account ? <FolderOpen className="size-4" /> : <LogIn className="size-4" />}
+              <span className={saveState ? "hidden lg:inline" : ""}>{account ? "Đề của tôi" : "Đăng nhập"}</span>
+            </button>
+          )}
+        </div>
       </div>
     </header>
   );

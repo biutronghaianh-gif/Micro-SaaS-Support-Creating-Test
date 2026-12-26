@@ -1,3 +1,4 @@
+import { chapterFromCode } from "./chapter";
 import type { Char } from "./marks";
 
 // Ngân hàng câu hỏi thường là một bảng Word, mỗi hàng một câu:
@@ -5,7 +6,7 @@ import type { Char } from "./marks";
 // hoặc có cột riêng cho từng đáp án A, B, C, D. Phần này đổi mỗi hàng về mẫu gõ tay
 // ("Câu 1 (NB): ...", "A. ...", "Đáp án: B") để parseExam đọc như mọi đề khác.
 
-type Role = "number" | "content" | "answer" | "level" | "fixed" | "explanation" | `option ${string}`;
+type Role = "number" | "content" | "answer" | "level" | "fixed" | "explanation" | "chapter" | "code" | `option ${string}`;
 
 export type Cell = Char[][];
 
@@ -20,6 +21,8 @@ const HEADERS: [Role, RegExp][] = [
   ["answer", /^(?:đáp án|đáp án đúng|đ\/?a|answer|key)$/],
   ["level", /^(?:loại câu|loại|mức độ|độ khó|cấp độ)$/],
   ["fixed", /^cố định$/],
+  ["chapter", /^(?:chương|chương số|tên chương|chủ đề)$/],
+  ["code", /^(?:mã|mã câu(?: hỏi)?|id)$/],
   ["explanation", /^(?:lời giải|giải thích|hướng dẫn giải)$/],
 ];
 
@@ -95,6 +98,8 @@ export function bankRow(
   if (answer !== "") lines.push(typed(`Đáp án: ${answer}`));
   const fixed = plain(cell("fixed"));
   if (fixed !== "") lines.push(typed(`Cố định: ${fixed}`));
+  const chapter = plain(cell("chapter")) || chapterFromCode(plain(cell("code")));
+  if (chapter) lines.push(typed(`Chương: ${chapter}`));
   const [reason, ...more] = cell("explanation") ?? [];
   if (reason) lines.push([...typed("Lời giải: "), ...reason], ...more);
   return { number, lines };

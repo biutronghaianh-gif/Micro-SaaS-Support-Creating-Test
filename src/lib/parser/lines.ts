@@ -1,4 +1,5 @@
-import { plainText } from "@/lib/rich-text";
+import { IMAGE_TEXT, plainText } from "@/lib/rich-text";
+import { chapterHeading } from "./chapter";
 import type { ParsedQuestion } from "./types";
 
 export interface Line {
@@ -37,7 +38,7 @@ export function joinLines(texts: readonly string[]): string {
     .reduce((all, t) => (all === "" ? t : all + (/^(?![a-h][.)])[\p{Ll},;.?!)]/u.test(plainText(t)) ? " " : "\n") + t), "");
 }
 
-const LABELLED = /^(?:câu|question)\s*(\d{1,3})\s*((?:\([^)]*\)|\[(?!u\]|su[bp]\])[^\]]*\])(?=\s*\S|$))?\s*([.:)]|$)?\s*(.*)$/iu;
+const LABELLED = /^(?:câu|question)\s*(\d{1,3})\s*((?:\([^)]*\)|\[(?!u\]|su[bp]\]|math\]|hình[:\]])[^\]]*\])(?=\s*\S|$))?\s*([.:)]|$)?\s*(.*)$/iu;
 const BARE = /^(\d{1,3})[.)](?!\d)\s*(.+)$/u;
 
 export interface QuestionStart {
@@ -75,6 +76,9 @@ export function takeTags(text: string): Pick<ParsedQuestion, "content" | "diffic
     content = content.slice(tag[0].length);
   }
 }
+
+// Dòng chỉ có hình.
+export const isImageLine = (text: string) => text !== "" && plainText(text).replaceAll(IMAGE_TEXT, "").trim() === "";
 
 export interface OptionPart {
   label: string;
@@ -257,6 +261,6 @@ const SHARED_INTRO = /^(?:read the (?:following|passage|text)|mark the letter|đ
 const ROMAN_HEADING = /^[IVX]+\s?[.):–-]\s*\p{Lu}/u;
 
 export const isEnd = (text: string) => /^[-–—=_*. ]*(?:hết|the end)[-–—=_*. ]*$/iu.test(text);
-export const isHeading = (text: string) => HEADING.test(text) || ROMAN_HEADING.test(text);
+export const isHeading = (text: string) => HEADING.test(text) || ROMAN_HEADING.test(text) || chapterHeading(text) !== null;
 export const isSharedIntro = (text: string) => SHARED_INTRO.test(text);
 export const startsNewSection = (text: string) => isHeading(text) || SHARED_INTRO.test(text);

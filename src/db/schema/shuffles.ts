@@ -17,6 +17,8 @@ import { exams } from "./exams";
 // Hai bảng này chỉ thêm, không sửa (trigger trong migration 0001 chặn UPDATE),
 // để in lại đúng mã đề đã phát kể cả khi đề gốc đã đổi.
 
+const ownsBatchExam = sql`exists (select 1 from exams e where e.id = exam_id and e.owner_id = ${authUid})`;
+
 export const shuffleBatches = pgTable(
   "shuffle_batches",
   {
@@ -28,17 +30,19 @@ export const shuffleBatches = pgTable(
     algoVersion: smallint("algo_version").notNull(),
     shuffleQuestions: boolean("shuffle_questions").notNull().default(true),
     shuffleOptions: boolean("shuffle_options").notNull().default(true),
+    keepFixed: boolean("keep_fixed").notNull().default(true),
+    // Mã trộn của cả bộ. Seed riêng của từng mã đề nằm ở exam_variants.
+    seed: text().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("shuffle_batches_exam_idx").on(t.examId, t.createdAt.desc()),
-    pgPolicy("own_select", {
-      for: "select",
-      to: authenticatedRole,
-      using: sql`exists (select 1 from exams e where e.id = exam_id and e.owner_id = ${authUid})`,
-    }),
+    pgPolicy("own_select", { for: "select", to: authenticatedRole, using: ownsBatchExam }),
+    pgPolicy("own_insert", { for: "insert", to: authenticatedRole, withCheck: ownsBatchExam }),
   ],
 );
+
+const ownsVariantBatch = sql`exists (select 1 from shuffle_batches b join exams e on e.id = b.exam_id where b.id = batch_id and e.owner_id = ${authUid})`;
 
 export const examVariants = pgTable(
   "exam_variants",
@@ -54,10 +58,7 @@ export const examVariants = pgTable(
   },
   (t) => [
     unique("exam_variants_batch_code_key").on(t.batchId, t.code),
-    pgPolicy("own_select", {
-      for: "select",
-      to: authenticatedRole,
-      using: sql`exists (select 1 from shuffle_batches b join exams e on e.id = b.exam_id where b.id = batch_id and e.owner_id = ${authUid})`,
-    }),
+    pgPolicy("own_select", { for: "select", to: authenticatedRole, using: ownsVariantBatch }),
+    pgPolicy("own_insert", { for: "insert", to: authenticatedRole, withCheck: ownsVariantBatch }),
   ],
 );
