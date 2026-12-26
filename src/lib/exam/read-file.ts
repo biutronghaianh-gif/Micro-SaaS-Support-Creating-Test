@@ -1,6 +1,8 @@
 import type { FileText } from "@/lib/parser";
 
-export const MAX_FILE_MB = 15;
+// File nặng hơn mức này phải đăng nhập mới đọc.
+export const FREE_FILE_MB = 50;
+export const MAX_FILE_MB = 200;
 export const ACCEPTED_FILES = ".docx,.pdf,.txt";
 
 export class FileError extends Error {
@@ -16,6 +18,8 @@ function decodeText(bytes: Uint8Array): string {
     throw new FileError("File .txt không dùng bảng mã UTF-8. Hãy lưu lại dạng UTF-8 hoặc dán nội dung đề.");
   }
 }
+
+export const needsLogin = (file: File) => file.size > FREE_FILE_MB * 1024 * 1024;
 
 // Đọc file ngay trong trình duyệt, không gửi lên máy chủ.
 export async function readFile(file: File): Promise<FileText> {

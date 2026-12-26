@@ -3,7 +3,7 @@
 import { ArrowRight, BookOpen, ClipboardPaste, Cpu, FileUp, FolderOpen, Lock, Printer, ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { draftFromParsed } from "@/lib/exam/draft";
-import { ACCEPTED_FILES, fileErrorMessage, MAX_FILE_MB, readFile } from "@/lib/exam/read-file";
+import { ACCEPTED_FILES, fileErrorMessage, FREE_FILE_MB, MAX_FILE_MB, needsLogin, readFile } from "@/lib/exam/read-file";
 import { SAMPLES } from "@/lib/exam/samples";
 import type { ExamDraft } from "@/lib/exam/types";
 import { parseExam } from "@/lib/parser";
@@ -32,9 +32,11 @@ interface UploadStepProps {
   draft: ExamDraft | null;
   onLoad: (draft: ExamDraft) => void;
   onContinue: () => void;
+  // Chạy then ngay nếu đã đăng nhập, không thì hỏi đăng nhập trước.
+  requireLogin: (reason: string, then: () => void) => void;
 }
 
-export function UploadStep({ draft, onLoad, onContinue }: UploadStepProps) {
+export function UploadStep({ draft, onLoad, onContinue, requireLogin }: UploadStepProps) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [reading, setReading] = useState<string | null>(null);
@@ -49,9 +51,14 @@ export function UploadStep({ draft, onLoad, onContinue }: UploadStepProps) {
     } else onLoad(parsed);
   };
 
-  const openFile = async (file: File | undefined) => {
+  const openFile = (file: File | undefined) => {
     if (!file || reading) return;
     setError(null);
+    if (needsLogin(file)) requireLogin(`File trên ${FREE_FILE_MB}MB cần đăng nhập để đọc.`, () => void read(file));
+    else void read(file);
+  };
+
+  const read = async (file: File) => {
     setReading(file.name);
     try {
       const { text: content, warnings } = await readFile(file);
@@ -94,7 +101,7 @@ export function UploadStep({ draft, onLoad, onContinue }: UploadStepProps) {
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          void openFile(e.dataTransfer.files[0]);
+          openFile(e.dataTransfer.files[0]);
         }}
         className={`rounded-dropzone border-2 border-dashed px-6 py-12 text-center transition-colors sm:py-16 ${
           dragging ? "border-brand-800 bg-brand-100" : "border-brand-600 bg-white"
@@ -105,7 +112,7 @@ export function UploadStep({ draft, onLoad, onContinue }: UploadStepProps) {
         </div>
         <h2 className="text-lg font-bold sm:text-xl">Kéo thả file đề vào đây để bắt đầu</h2>
         <p className="text-muted mx-auto mt-1.5 max-w-md text-sm">
-          Word (.docx), PDF có chữ hoặc .txt, tối đa {MAX_FILE_MB}MB. Đề có gạch chân, số mũ nên dùng Word. Chưa đọc được bản scan và ảnh chụp.
+          Word (.docx), PDF có chữ hoặc .txt, tới {FREE_FILE_MB}MB, đăng nhập để tải tới {MAX_FILE_MB}MB. Đề có gạch chân, số mũ nên dùng Word. Chưa đọc được bản scan và ảnh chụp.
         </p>
         <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
           <button
@@ -132,7 +139,7 @@ export function UploadStep({ draft, onLoad, onContinue }: UploadStepProps) {
           aria-label="Chọn file đề"
           className="hidden"
           onChange={(e) => {
-            void openFile(e.target.files?.[0]);
+            openFile(e.target.files?.[0]);
             // Để chọn lại đúng file đó vẫn chạy.
             e.target.value = "";
           }}

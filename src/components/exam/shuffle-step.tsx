@@ -11,6 +11,7 @@ import { answerMatrix, toCsv, toTsv } from "@/lib/answer-key";
 import { MAX_CODES, printedQuestions, randomSeed } from "@/lib/exam/batch";
 import { problemsOf, toSnapshot } from "@/lib/exam/draft";
 import type { ExamDraft, ShuffleConfig } from "@/lib/exam/types";
+import { sameData } from "@/lib/same-data";
 import { NumberField } from "./number-field";
 
 const COUNTS = [2, 4, 6, 8];
@@ -39,7 +40,7 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
   const blocked = draft.questions.filter((q) => problemsOf(q).length > 0).length;
   const canShuffle = blocked === 0 && draft.questions.length > 0;
   const edited = useMemo(
-    () => batch !== null && JSON.stringify(toSnapshot(draft)) !== JSON.stringify(batch.snapshot),
+    () => batch !== null && !sameData(toSnapshot(draft), batch.snapshot),
     [batch, draft],
   );
   const matrix = useMemo(() => answerMatrix(batch?.variants ?? []), [batch]);

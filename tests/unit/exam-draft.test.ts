@@ -16,6 +16,7 @@ import {
 import { SAMPLES } from "@/lib/exam/samples";
 import type { ExamDraft } from "@/lib/exam/types";
 import { parseExam, readAnswers } from "@/lib/parser";
+import { sameData } from "@/lib/same-data";
 
 const read = (text: string) => draftFromParsed(parseExam(text));
 const config = { ...DEFAULT_CONFIG, seed: "TD-TEST" };
@@ -41,6 +42,7 @@ const start = (draft: ExamDraft): Workspace => ({
   config,
   batch: null,
   shuffleError: null,
+  saved: { examId: "e1", updatedAt: null, dirty: true },
 });
 
 describe("draftFromParsed", () => {
@@ -209,4 +211,43 @@ describe("reducer", () => {
     expect(reducer(removed, { type: "insert", question, index: 1 }).draft).toEqual(state.draft);
     expect(blankQuestion(removed.draft!.questions).id).toBe("q6");
   });
+});
+
+describe("lưu lên tài khoản", () => {
+  const draft = informatics();
+  const saved = (state: Workspace) =>
+    reducer(state, {
+      type: "saved",
+      from: state.saved.examId,
+      examId: state.saved.examId,
+      updatedAt: "t1",
+      draft: state.draft!,
+      batch: state.batch,
+    });
+
+  it("sửa đề sau khi lưu thì cần lưu lại, chuyển bước thì không", () => {
+    const state = saved(start(draft));
+    expect(state.saved).toEqual({ examId: "e1", updatedAt: "t1", dirty: false });
+    expect(reducer(state, { type: "go", step: 1 }).saved.dirty).toBe(false);
+    expect(reducer(state, { type: "add" }).saved).toEqual({ examId: "e1", updatedAt: "t1", dirty: true });
+  });
+
+  it("sửa trong lúc đang lưu thì vẫn còn thay đổi chưa lưu", () => {
+    const edited = reducer(start(draft), { type: "add" });
+    const state = reducer(edited, { type: "saved", from: "e1", examId: "e1", updatedAt: "t1", draft, batch: null });
+    expect(state.saved).toEqual({ examId: "e1", updatedAt: "t1", dirty: true });
+  });
+
+  it("tải đề khác trong lúc đang lưu thì đề mới không nhận nhầm bản lưu cũ", () => {
+    const other = reducer(start(draft), { type: "load", draft: read(EXAM) });
+    const state = reducer(other, { type: "saved", from: "e1", examId: "e1", updatedAt: "t1", draft, batch: null });
+    expect(state).toBe(other);
+  });
+});
+
+it("sameData bỏ qua thứ tự khóa nhưng không bỏ qua khác biệt", () => {
+  expect(sameData({ a: 1, b: [{ c: null, d: 2 }] }, { b: [{ d: 2, c: null }], a: 1 })).toBe(true);
+  expect(sameData([1, 2], [2, 1])).toBe(false);
+  expect(sameData({ a: undefined }, { b: undefined })).toBe(false);
+  expect(sameData({ a: 1 }, { a: 1, b: 2 })).toBe(false);
 });
