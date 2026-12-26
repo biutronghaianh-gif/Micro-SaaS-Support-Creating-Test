@@ -1,0 +1,155 @@
+import { readFileSync } from "node:fs";
+import { strToU8, zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import { type FileText, parseExam, readDocx, readPdf } from "@/lib/parser";
+
+// Các file trong fixtures được tạo bằng python-docx, LibreOffice và PyMuPDF, cùng một đề 4 câu.
+const bytes = (name: string) =>
+  new Uint8Array(readFileSync(new URL(`../fixtures/${name}`, import.meta.url)));
+const read = async (name: string): Promise<FileText> =>
+  name.endsWith(".pdf") ? readPdf(bytes(name)) : readDocx(bytes(name));
+
+const summary = ({ text, warnings }: FileText, answers?: string) =>
+  parseExam(text, { answers, warnings }).exam;
+const key = (exam: ReturnType<typeof summary>) =>
+  exam.questions
+    .map((q) => q.options.filter((o) => o.is_correct).map((o) => o.label).join("") || "-")
+    .join("");
+
+describe("file đề thật", () => {
+  it.each([
+    "de-to-vang.docx",
+    "de-danh-so-tu-dong.docx",
+    "de-to-vang-hai-cot.pdf",
+    "de-to-vang-ghi-chu.pdf",
+  ])("đáp án tô vàng: %s", async (name) => {
+    const exam = summary(await read(name));
+    expect(key(exam)).toBe("BCAD");
+    expect(exam.exam_meta).toEqual({
+      title: "ĐỀ KIỂM TRA 15 PHÚT",
+      subject: "Tổng hợp",
+      duration_minutes: null,
+      detected_warnings: [],
+    });
+    expect(exam.questions[1]!.content).toBe(
+      "Chiến dịch Điện Biên Phủ kết thúc thắng lợi vào năm nào, sau năm mươi sáu ngày đêm chiến đấu?",
+    );
+    expect(exam.questions[2]!.options.map((o) => o.content)).toEqual([
+      "Hà Nội",
+      "Huế",
+      "Đà Nẵng",
+      "Cần Thơ",
+    ]);
+  });
+
+  it.each(["dap-an-rieng.docx", "dap-an-rieng.pdf"])("ghép đề với %s", async (name) => {
+    const exam = await read("de-khong-dap-an.pdf");
+    expect(key(summary(exam))).toBe("----");
+    expect(key(summary(exam, (await read(name)).text))).toBe("BCAD");
+  });
+});
+
+describe("chi tiết file Word", () => {
+  const docx = (body: string) =>
+    readDocx(
+      zipSync({
+        "word/document.xml": strToU8(
+          `<w:document xmlns:w="w" xmlns:m="m"><w:body>${body}</w:body></w:document>`,
+        ),
+      }),
+    );
+  const run = (text: string, properties = "") =>
+    `<w:r><w:rPr>${properties}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const p = (...runs: string[]) => `<w:p>${runs.join("")}</w:p>`;
+  const YELLOW = '<w:highlight w:val="yellow"/>';
+
+  it.each([
+    ["cả đáp án", [run("B. goes", YELLOW)], "*B. goes"],
+    ["chỉ chữ cái", [run("B", YELLOW), run(". goes")], "*B. goes"],
+    ["chỉ nội dung", [run("B. "), run("goes", YELLOW)], "*B. goes"],
+    ["Google Docs", [run("B. goes", '<w:shd w:fill="ffff00"/>')], "*B. goes"],
+    ["một từ khóa", [run("B. he "), run("goes", YELLOW), run(" to school")], "B. he goes to school"],
+    ["nền trắng", [run("B. goes", '<w:shd w:fill="FFFFFF"/>')], "B. goes"],
+    ["bỏ tô", [run("B. goes", '<w:highlight w:val="none"/>')], "B. goes"],
+    ["đã có dấu *", [run("*B. goes", YELLOW)], "*B. goes"],
+    ["cùng dòng", [run("A. go   "), run("B. goes", YELLOW), run("   C. going")], "A. go *B. goes C. going"],
+    ["cùng dòng với câu hỏi", [run("Câu 1: She. A. go "), run("B. goes", YELLOW)], "Câu 1: She. A. go *B. goes"],
+    ["không phải đáp án", [run("Chú ý", YELLOW)], "Chú ý"],
+  ])("tô %s", (_, runs, expected) => {
+    expect(docx(p(...runs)).text).toBe(expected);
+  });
+
+  const row = (...cells: string[]) =>
+    `<w:tr>${cells.map((c) => `<w:tc>${c.split("\n").map((line) => p(run(line))).join("")}</w:tc>`).join("")}</w:tr>`;
+  const table = (...rows: string[]) => `<w:tbl>${rows.join("")}</w:tbl>`;
+  const parsed = (body: string) => {
+    const { exam, unassigned } = parseExam(docx(body).text);
+    return { exam, unassigned, warnings: exam.exam_meta.detected_warnings };
+  };
+
+  it("ngân hàng câu hỏi dạng bảng, mỗi hàng một câu", () => {
+    const header = row("STT", "Mã", "Nội dung", "Đáp án", "Loại câu", "Cố định");
+    const { exam, unassigned, warnings } = parsed(
+      p(run("BỘ ĐỀ CÂU HỎI TRẮC NGHIỆM")) +
+        p(run("Khoa chuyên môn: Cơ khí")) +
+        p(run("Môn học: Vật liệu")) +
+        table(
+          header,
+          row("1", "C1-1-001", "Kim loại nào nhẹ?\nA. Sắt\nB. Nhôm\nC. Chì\nD. Đồng", "B", "Dễ", ""),
+          row("2", "C1-2-001", "Thép là gì?\nA. x\nB. y\nC. z\nD. t", "A", "TB", "D"),
+        ) +
+        // Bảng bị tách sang trang sau, không lặp lại tiêu đề.
+        table(row("3", "C1-3-001", "Gang là gì?\nA. x\nB. y\nC. z\nD. t", "D", "Khó", "x")) +
+        p(run("------ Hết ------")) +
+        table(row("Trưởng khoa\n(Ký tên)", "Người biên soạn\n(Ký tên)")),
+    );
+    expect(warnings).toEqual([]);
+    expect(exam.exam_meta).toMatchObject({ title: "BỘ ĐỀ CÂU HỎI TRẮC NGHIỆM", subject: "Vật liệu" });
+    expect(key(exam)).toBe("BAD");
+    expect(exam.questions.map((q) => q.content)).toEqual(["Kim loại nào nhẹ?", "Thép là gì?", "Gang là gì?"]);
+    expect(exam.questions.map((q) => q.difficulty)).toEqual(["nhan_biet", "thong_hieu", "van_dung"]);
+    expect(exam.questions.map((q) => q.options.map((o) => o.is_fixed).indexOf(true))).toEqual([-1, 3, -1]);
+    expect(exam.questions.map((q) => q.shuffle_options)).toEqual([true, true, false]);
+    expect(unassigned.at(-1)!.text).toContain("Trưởng khoa");
+  });
+
+  it("ngân hàng có cột riêng cho từng đáp án", () => {
+    const { exam, warnings } = parsed(
+      table(
+        row("Câu", "Câu hỏi", "A", "B", "C", "D", "Đáp án", "Giải thích"),
+        row("1", "Kim loại nào nhẹ?", "Sắt", "Nhôm", "Chì", "Đồng", "B", "Khối lượng riêng nhỏ"),
+        row("2", "Thép là gì?", "A. x", "B. y", "C. z", "D. t", "", ""),
+      ),
+    );
+    expect(key(exam)).toBe("B-");
+    expect(exam.questions[0]!.explanation).toBe("Khối lượng riêng nhỏ");
+    expect(exam.questions[1]!.options.map((o) => o.content)).toEqual(["x", "y", "z", "t"]);
+    expect(warnings).toEqual(["Câu 2 chưa xác định được đáp án đúng"]);
+  });
+
+  it("báo số hình và công thức chưa đọc được", () => {
+    const { text, warnings } = docx(p(run("Cho "), "<m:oMath/>", "<w:r><w:drawing/></w:r>"));
+    expect(text).toBe("Cho [công thức][hình]");
+    expect(warnings).toHaveLength(2);
+  });
+
+  it("bỏ chữ đã xóa ở chế độ theo dõi thay đổi", () => {
+    expect(docx(p(run("Câu 1"), `<w:del>${run(" cũ")}</w:del>`, `<w:ins>${run(" mới")}</w:ins>`)).text).toBe(
+      "Câu 1 mới",
+    );
+  });
+});
+
+describe("file không đọc được", () => {
+  it("Word", () => {
+    expect(() => readDocx(strToU8("abc"))).toThrow("Không mở được file");
+    expect(() => readDocx(zipSync({ "a.txt": strToU8("a") }))).toThrow("không phải file Word");
+    expect(() => readDocx(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]))).toThrow(".doc cũ");
+    expect(() => readDocx(zipSync({ "word/document.xml": strToU8("<a") }))).toThrow("bị hỏng");
+  });
+
+  it("PDF", async () => {
+    await expect(readPdf(strToU8("abc"))).rejects.toThrow("Không mở được file");
+    await expect(readPdf(bytes("scan.pdf"))).rejects.toThrow("bản scan");
+  });
+});
