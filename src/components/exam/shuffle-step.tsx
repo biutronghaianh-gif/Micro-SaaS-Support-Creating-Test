@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Copy, Printer, Shuffle, Table } from "lucide-react";
+import { ArrowLeft, Copy, Dices, Printer, Shuffle, Table } from "lucide-react";
 import { type Dispatch, type ReactNode, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { AnswerKeyTable } from "@/components/print/answer-key-table";
@@ -9,10 +9,12 @@ import type { ToastMessage } from "@/components/ui/toast";
 import type { Action, Step, Workspace } from "@/hooks/use-workspace";
 import { answerMatrix, toCsv, toTsv } from "@/lib/answer-key";
 import { MAX_CODES, printedQuestions, randomSeed } from "@/lib/exam/batch";
-import { chosenQuestions, problemsOf, toSnapshot } from "@/lib/exam/draft";
-import type { ExamDraft, ShuffleConfig } from "@/lib/exam/types";
+import { chosenQuestions, drawableQuestions, drawCount, problemsOf, toSnapshot } from "@/lib/exam/draft";
+import type { ExamDraft, QuestionPick, ShuffleConfig } from "@/lib/exam/types";
+import { PickError } from "@/lib/pick";
 import { sameData } from "@/lib/same-data";
 import { NumberField } from "./number-field";
+import { PickDialog } from "./pick-dialog";
 
 const COUNTS = [2, 4, 6, 8];
 
@@ -37,7 +39,11 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
   // Chỉ dựng tất cả mã đề lúc in, vì đề dài nhân nhiều mã thì rất nặng.
   const [printingAll, setPrintingAll] = useState(false);
 
+  const [picking, setPicking] = useState(false);
+  const [countError, setCountError] = useState<string | null>(null);
+
   const chosen = chosenQuestions(draft);
+  const drawable = drawableQuestions(draft.questions).length;
   const blocked = chosen.filter((q) => problemsOf(q).length > 0).length;
   const canShuffle = blocked === 0 && chosen.length > 0;
   const edited = useMemo(
@@ -57,6 +63,26 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
       text: `Đã trộn lại ${config.count} mã đề.`,
       undo: batch ? () => dispatch({ type: "restore", workspace: previous }) : undefined,
     });
+  };
+
+  const applyPick = (pick: QuestionPick | null) => {
+    const previous = state;
+    dispatch({ type: "pick", pick });
+    setPicking(false);
+    setCountError(null);
+    onToast({
+      text: `Mỗi đề có ${pick?.ids.length ?? draft.questions.length} câu.`,
+      undo: () => dispatch({ type: "restore", workspace: previous }),
+    });
+  };
+
+  const setQuestionCount = (count: number) => {
+    try {
+      applyPick(drawCount(draft, count, randomSeed()));
+    } catch (error) {
+      if (!(error instanceof PickError)) throw error;
+      setCountError(error.message);
+    }
   };
 
   const print = async (what: "sheet" | "key" | "all") => {
@@ -146,6 +172,35 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
           </Field>
         </div>
 
+        <Field label={`Số câu mỗi đề (tối đa ${drawable})`} id="question-count">
+          <div className="grid grid-cols-5 gap-1.5">
+            <div className="col-span-2">
+              <NumberField
+                id="question-count"
+                min={1}
+                max={drawable}
+                value={chosen.length}
+                onCommit={setQuestionCount}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              className="btn btn-outline col-span-3 h-10 px-2 text-xs"
+            >
+              <Dices className="text-brand-700 size-4" /> Theo chương, mức độ
+            </button>
+          </div>
+          <p className="text-muted mt-1.5 text-xs">
+            Nhập ít hơn thì web rút ngẫu nhiên. Các mã đề dùng chung những câu được rút.
+          </p>
+          {countError && (
+            <p role="alert" className="border-warn-300 bg-warn-50 text-warn-800 mt-2 border p-2 text-xs">
+              {countError}
+            </p>
+          )}
+        </Field>
+
         <Field label={`Số lượng mã đề (tối đa ${MAX_CODES})`} id="count">
           <div className="grid grid-cols-5 gap-1.5">
             {COUNTS.map((count) => (
@@ -204,7 +259,7 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
           <p className="text-muted mt-1.5 text-xs">Nhập lại seed cũ với cùng đề để có lại đúng bộ mã đó.</p>
           {draft.pick && (
             <p className="text-muted mt-1.5 text-xs">
-              Mọi mã dùng chung {chosen.length} câu rút từ ngân hàng {draft.questions.length} câu, mã rút câu{" "}
+              {chosen.length} câu rút từ ngân hàng {draft.questions.length} câu, mã rút câu{" "}
               <span className="font-mono">{draft.pick.seed}</span>.
             </p>
           )}
@@ -332,6 +387,7 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
           </>
         )}
       </section>
+      {picking && <PickDialog draft={draft} onPick={applyPick} onClose={() => setPicking(false)} />}
     </div>
   );
 }

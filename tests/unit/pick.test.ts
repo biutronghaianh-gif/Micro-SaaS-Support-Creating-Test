@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { reducer, type Workspace } from "@/hooks/use-workspace";
 import { DEFAULT_CONFIG, printedQuestions } from "@/lib/exam/batch";
-import { chosenQuestions, draftFromParsed, drawQuestions, toSnapshot } from "@/lib/exam/draft";
+import { chosenQuestions, draftFromParsed, drawCount, drawQuestions, toSnapshot } from "@/lib/exam/draft";
 import { parseExam } from "@/lib/parser";
-import { type BankQuestion, chaptersOf, countCells, type PlanCell, pickQuestions, spread } from "@/lib/pick";
+import { type BankQuestion, chaptersOf, countCells, type PlanCell, pickQuestions, planFor, spread } from "@/lib/pick";
 
 const LEVELS = ["nhan_biet", "thong_hieu", "van_dung"];
 const PER_LEVEL = [15, 20, 15];
@@ -85,6 +85,34 @@ describe("spread", () => {
   });
 });
 
+describe("planFor", () => {
+  const totals = (cells: PlanCell[], by: "chapter" | "difficulty") => {
+    const sums = new Map<string | null, number>();
+    for (const c of cells) sums.set(c[by], (sums.get(c[by]) ?? 0) + c.count);
+    return [...sums.values()];
+  };
+
+  it("chỉ có tổng số câu thì theo tỉ lệ ngân hàng, chia đều cho các chương", () => {
+    expect(totals(planFor(bank, 40), "difficulty")).toEqual([12, 16, 12]);
+    expect(totals(planFor(bank, 40), "chapter")).toEqual([10, 10, 10, 10]);
+    expect(totals(planFor(bank, 10), "chapter").sort()).toEqual([2, 2, 3, 3]);
+  });
+
+  it("mọi tổng số câu đều lập được bảng rút được", () => {
+    for (let total = 1; total <= bank.length; total++) {
+      expect(pickQuestions(bank, planFor(bank, total), "s")).toHaveLength(total);
+    }
+  });
+
+  it("giữ tỉ lệ và chương của bảng đang có, chỉ thêm phần khác khi hết câu", () => {
+    const current = plan([5, 5, 0], [1, 2]);
+    expect(planFor(bank, 40, current).filter((c) => c.count > 0)).toHaveLength(4);
+    expect(totals(planFor(bank, 40, current), "difficulty")).toEqual([20, 20, 0]);
+    expect(totals(planFor(bank, 100, current), "chapter")).toEqual([50, 50]);
+    expect(totals(planFor(bank, 120, current), "chapter")).toEqual([30, 30, 30, 30]);
+  });
+});
+
 describe("chương trong đề", () => {
   const question = (n: number, extra = "") => `Câu ${n}: Hỏi ${n}?\n*A. a\nB. b\nC. c\nD. d${extra}`;
   const chapters = (text: string) => parseExam(text).chapters;
@@ -138,6 +166,17 @@ describe("rút câu trong đề đang làm", () => {
       expect(printedQuestions(batch!, code).map((q) => q.id).sort()).toEqual([...pick.ids].sort());
     }
     expect(picked.draft!.questions).toHaveLength(10);
+  });
+
+  it("đổi số câu ở bước 3 thì trộn lại ngay, kể cả đề không có chương", () => {
+    const at3 = reducer(start, { type: "go", step: 3 });
+    expect(at3.batch).toBeNull();
+    const five = reducer(at3, { type: "pick", pick: drawCount(draft, 5, "TD-1") });
+    expect(five.batch!.variants.map((v) => v.layout.length)).toEqual([5, 5, 5, 5]);
+    const six = drawCount(five.draft!, 6, "TD-2")!;
+    expect(six.seed).toBe("TD-1");
+    expect(six.ids).toHaveLength(6);
+    expect(drawCount(five.draft!, 10, "TD-2")).toBeNull();
   });
 
   it("bỏ rút thì dùng lại cả ngân hàng", () => {

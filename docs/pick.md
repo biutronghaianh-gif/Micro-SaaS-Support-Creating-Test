@@ -12,6 +12,8 @@ Giáo viên nhập số câu cho từng ô của bảng chương × mức độ 
 
 Nhập tổng số câu của một mức độ thì `spread` chia đều cho các chương, chương thiếu câu thì dồn sang chương khác.
 
+Chỉ nhập tổng số câu của đề (ô "Số câu mỗi đề" ở bước 3, hoặc ô tổng trong bảng) thì `planFor` lập bảng: giữ tỉ lệ mức độ và các chương của bảng đang có, chưa có bảng thì theo tỉ lệ của ngân hàng. Đề không ghi chương hay mức độ vẫn dùng được. Nhập đủ cả ngân hàng thì bỏ phần rút câu.
+
 ## Rút lại đúng đề cũ
 
 Cần cùng ngân hàng, cùng bảng số câu và cùng seed. Thêm, xóa, đổi chương hay mức độ của câu trong ngân hàng thì cùng seed có thể ra câu khác. Các câu đã rút được lưu theo id nên đề đang làm không bị đổi.

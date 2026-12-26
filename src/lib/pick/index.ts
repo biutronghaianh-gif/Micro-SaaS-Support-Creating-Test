@@ -66,6 +66,61 @@ export function spread(total: number, rows: readonly SpreadRow[]): number[] {
   return counts;
 }
 
+// Chia total theo tỉ lệ weights (cách Webster), không vượt quá số câu đang có.
+// Phần có tỉ lệ 0 chỉ được dùng khi các phần khác đã hết câu.
+function apportion(total: number, weights: readonly number[], available: readonly number[]): number[] {
+  const counts = weights.map(() => 0);
+  for (let left = total; left > 0; left--) {
+    let best = -1;
+    let bestScore = -1;
+    weights.forEach((weight, i) => {
+      const score = weight / (2 * counts[i]! + 1);
+      if (counts[i]! < available[i]! && score > bestScore) {
+        best = i;
+        bestScore = score;
+      }
+    });
+    if (best < 0) break;
+    counts[best]!++;
+  }
+  return counts;
+}
+
+// Lập bảng khi chỉ biết tổng số câu: giữ tỉ lệ mức độ và các chương của bảng hiện tại,
+// chưa có bảng thì theo tỉ lệ của ngân hàng. Mỗi mức độ được chia đều cho các chương.
+export function planFor(
+  questions: readonly BankQuestion[],
+  total: number,
+  current: readonly PlanCell[] = [],
+): PlanCell[] {
+  const bankCounts = countCells(questions);
+  const available = (cell: CellKey) => bankCounts.get(cellKey(cell)) ?? 0;
+  const levels = [...new Set(questions.map((q) => q.difficulty))];
+  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+  const all = chaptersOf(questions);
+  const levelsIn = (chapters: (string | null)[]) =>
+    levels.map((difficulty) => sum(chapters.map((chapter) => available({ chapter, difficulty }))));
+  let chapters = all.filter((c) => current.some((cell) => cell.chapter === c && cell.count > 0));
+  if (sum(levelsIn(chapters)) < total) chapters = all;
+
+  const caps = levelsIn(chapters);
+  const used = levels.map((level) => sum(current.filter((c) => c.difficulty === level).map((c) => c.count)));
+  const levelTotals = apportion(total, sum(used) > 0 ? used : caps, caps);
+
+  const chapterTotals = chapters.map(() => 0);
+  return levels.flatMap((difficulty, l) => {
+    const shares = spread(
+      levelTotals[l]!,
+      chapters.map((chapter, i) => ({ available: available({ chapter, difficulty }), others: chapterTotals[i]! })),
+    );
+    return chapters.map((chapter, i) => {
+      chapterTotals[i]! += shares[i]!;
+      return { chapter, difficulty, count: shares[i]! };
+    });
+  });
+}
+
 // Trả về id các câu được rút, theo thứ tự trong ngân hàng.
 export function pickQuestions(
   questions: readonly BankQuestion[],

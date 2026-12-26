@@ -1,5 +1,5 @@
 import type { AnswerSource, ParseResult } from "@/lib/parser";
-import { PICK_VERSION, pickQuestions, type PlanCell } from "@/lib/pick";
+import { PICK_VERSION, pickQuestions, planFor, type PlanCell } from "@/lib/pick";
 import type { ExamSnapshot } from "@/lib/shuffle";
 import { findRanges, isCloze, renumberPassage } from "@/lib/passage";
 import type { DraftGroup, DraftQuestion, ExamDraft, QuestionPick } from "./types";
@@ -179,6 +179,13 @@ export function drawableQuestions(questions: readonly DraftQuestion[]): DraftQue
 export function drawQuestions(draft: ExamDraft, plan: readonly PlanCell[], seed: string): QuestionPick {
   const cells = plan.filter((cell) => cell.count > 0);
   return { version: PICK_VERSION, seed, plan: cells, ids: pickQuestions(drawableQuestions(draft.questions), cells, seed) };
+}
+
+// Đổi số câu của đề. Lấy đủ cả ngân hàng thì không cần rút, nên trả về null.
+export function drawCount(draft: ExamDraft, count: number, newSeed: string): QuestionPick | null {
+  if (count === draft.questions.length) return null;
+  const plan = planFor(drawableQuestions(draft.questions), count, draft.pick?.plan);
+  return drawQuestions(draft, plan, draft.pick?.seed ?? newSeed);
 }
 
 // Những câu sẽ được trộn và in.
