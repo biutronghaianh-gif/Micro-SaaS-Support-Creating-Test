@@ -38,6 +38,22 @@ Lời giải: Chủ ngữ số ít nên dùng "goes".
 - PDF: đọc được đề hai cột, phần tô màu xuất từ Word và phần tô bằng công cụ highlight của trình đọc PDF.
 - Khi chạy `readPdf` trong trình duyệt phải đặt `GlobalWorkerOptions.workerSrc` của `pdfjs-dist` trước. Ở server thì không cần.
 
+## Ngân hàng câu hỏi dạng bảng (chỉ file Word)
+
+Bảng có hàng tiêu đề, mỗi hàng một câu. Thứ tự cột tùy ý:
+
+| Cột | Tên cột nhận được |
+| --- | --- |
+| Số câu | `STT`, `TT`, `Câu` |
+| Nội dung (bắt buộc) | `Nội dung`, `Câu hỏi`; có thể chứa luôn các dòng `A.` đến `D.` |
+| Từng đáp án | `A`, `B`, `C`, `D`, hoặc `Đáp án A`, `Phương án A` |
+| Đáp án đúng | `Đáp án`, `Đáp án đúng` |
+| Mức độ | `Loại câu`, `Mức độ`, `Độ khó`: Dễ = `nhan_biet`, TB = `thong_hieu`, Khó = `van_dung`, Rất khó = `van_dung_cao` |
+| Cố định | chữ cái (`D`) thì giữ yên đáp án đó, `x` hoặc `có` thì không đảo đáp án của câu |
+| Lời giải | `Lời giải`, `Giải thích` |
+
+Cột khác, như `Mã`, được bỏ qua. Khi gõ tay cũng dùng được dòng `Cố định: D`.
+
 ## File đáp án riêng
 
 Ghép theo số câu. Nhận các dạng:
@@ -60,6 +76,7 @@ Khi các nguồn mâu thuẫn (dấu `*` ở A nhưng ghi `Đáp án: B`), câu 
 - Chưa đọc ảnh, PDF scan, file `.doc` cũ. Hình và công thức trong Word được thay bằng `[hình]`, `[công thức]` kèm cảnh báo.
 - Chưa nhận đáp án đánh dấu bằng gạch chân, tô đậm hay chữ màu.
 - Tô màu chỉ nhận được từ file. Chữ dán vào ô nhập không còn màu.
+- Ngân hàng dạng bảng xuất ra PDF chưa đọc được, và sẽ báo không tìm thấy câu hỏi.
 - PDF có phông chữ lỗi có thể ra sai dấu tiếng Việt. Nếu có bản Word thì nên dùng bản Word.
 - Chỉ đọc câu một lựa chọn. Câu đúng/sai và tự luận có cảnh báo.
 - Đoạn văn dùng chung nằm trong `unassigned`, chưa tự gắn vào nhóm câu.

@@ -159,6 +159,23 @@ export function answerLine(text: string): AnswerLine | null {
   };
 }
 
+export interface FixedLine {
+  letters: string[];
+  wholeQuestion: boolean;
+}
+
+// "Cố định: D" giữ yên đáp án D, "Cố định: x" hoặc "Cố định: có" giữ yên cả câu.
+export function fixedLine(text: string): FixedLine | null {
+  const value = /^cố định\s*:\s*(.+)$/iu.exec(text)?.[1];
+  if (value === undefined) return null;
+  if (/^(?:x|có|yes|true|1|✓|✔|tất cả|cả câu)$/iu.test(value)) {
+    return { letters: [], wholeQuestion: true };
+  }
+  if (/^(?:không|no|false|0|-)$/iu.test(value)) return { letters: [], wholeQuestion: false };
+  if (!/^[A-H](?:\s*(?:,|;|và)?\s*[A-H])*$/iu.test(value)) return null;
+  return { letters: value.toUpperCase().match(/[A-H]/g) ?? [], wholeQuestion: false };
+}
+
 const TABLE_HEADING = /^(?:bảng\s+)?(?:đáp án|answer key|answers|key)(?:\s+đề)?\s*:?\s*/iu;
 const PAIR = "(?:câu ?)?(\\d{1,3}) ?[.:)–-]? ?([A-H])(?![\\p{L}\\p{N}])[ ,;|.]*";
 const TABLE_ROW = new RegExp(`^(?:${PAIR})+$`, "iu");
@@ -235,5 +252,6 @@ const SHARED_INTRO = /^(?:read the (?:following|passage|text)|mark the letter|đ
 // "II. ĐỌC HIỂU". Chữ số La Mã phải viết hoa.
 const ROMAN_HEADING = /^[IVX]+\s?[.):–-]\s*\p{Lu}/u;
 
+export const isEnd = (text: string) => /^[-–—=_*. ]*(?:hết|the end)[-–—=_*. ]*$/iu.test(text);
 export const isHeading = (text: string) => HEADING.test(text) || ROMAN_HEADING.test(text);
 export const startsNewSection = (text: string) => isHeading(text) || SHARED_INTRO.test(text);

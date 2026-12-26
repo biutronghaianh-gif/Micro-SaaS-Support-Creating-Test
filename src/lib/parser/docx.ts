@@ -1,5 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { strFromU8, unzipSync } from "fflate";
+import { type BankColumns, bankColumns, bankRow } from "./bank-table";
 import { type Char, isVividColor, starHighlighted } from "./marks";
 import { createNumbering } from "./numbering";
 import { attribute, child, children, elements, parseXml } from "./xml";
@@ -79,25 +80,44 @@ function readParagraph(paragraph: Element, label: string): Char[][] {
   return lines;
 }
 
-function readBody(
-  parent: Element,
-  label: (properties: Element | undefined) => string,
-): Char[][] {
+interface BodyReader {
+  label: (properties: Element | undefined) => string;
+  // Bảng ngân hàng câu hỏi gần nhất. Bảng sau cùng số cột, không có tiêu đề là phần nối tiếp.
+  bank: BankColumns | null;
+  lastNumber: number;
+}
+
+function readTable(table: Element, reader: BodyReader): Char[][] {
+  const rows = children(table, "w:tr").map((row) =>
+    children(row, "w:tc").map((cell) =>
+      readBody(cell, reader).filter((line) => line.some((c) => c.text.trim() !== "")),
+    ),
+  );
+  let inBank = rows[0]?.length === reader.bank?.count;
+  return rows.flatMap((cells) => {
+    const columns = bankColumns(cells);
+    if (columns) {
+      reader.bank = columns;
+      inBank = true;
+      return [];
+    }
+    const question =
+      inBank && reader.bank ? bankRow(cells, reader.bank, reader.lastNumber + 1) : null;
+    if (question) {
+      reader.lastNumber = question.number;
+      return question.lines;
+    }
+    // Hàng của bảng đáp án thành một dòng "1 B 11 C". Ô có nhiều dòng thì đọc lần lượt từng ô.
+    if (cells.some((cell) => cell.length > 1)) return cells.flat();
+    return [cells.flatMap((cell) => [...(cell[0] ?? []), { text: " ", marked: false }])];
+  });
+}
+
+function readBody(parent: Element, reader: BodyReader): Char[][] {
   return elements(parent).flatMap((node): Char[][] => {
-    if (node.nodeName === "w:p") {
-      return readParagraph(node, label(child(node, "w:pPr")));
-    }
-    if (node.nodeName === "w:tbl") {
-      return children(node, "w:tr").flatMap((row) => {
-        const cells = children(row, "w:tc").map((cell) =>
-          readBody(cell, label).filter((line) => line.some((c) => c.text.trim() !== "")),
-        );
-        // Hàng của bảng đáp án thành một dòng "1 B 11 C". Ô có nhiều dòng thì đọc lần lượt từng ô.
-        if (cells.some((cell) => cell.length > 1)) return cells.flat();
-        return [cells.flatMap((cell) => [...(cell[0] ?? []), { text: " ", marked: false }])];
-      });
-    }
-    if (["w:sdt", "w:sdtContent", "w:ins"].includes(node.nodeName)) return readBody(node, label);
+    if (node.nodeName === "w:p") return readParagraph(node, reader.label(child(node, "w:pPr")));
+    if (node.nodeName === "w:tbl") return readTable(node, reader);
+    if (["w:sdt", "w:sdtContent", "w:ins"].includes(node.nodeName)) return readBody(node, reader);
     return [];
   });
 }
@@ -141,7 +161,7 @@ export function readDocx(bytes: Uint8Array): FileText {
   if (!body) throw new DocxError("File Word bị hỏng, không đọc được nội dung.");
 
   const label = createNumbering(xml("word/numbering.xml"), xml("word/styles.xml"));
-  const text = starHighlighted(readBody(body, label)).join("\n");
+  const text = starHighlighted(readBody(body, { label, bank: null, lastNumber: 0 })).join("\n");
 
   const warnings: string[] = [];
   const count = (placeholder: string) => text.split(placeholder).length - 1;

@@ -3,7 +3,9 @@ import {
   answerLine,
   answerOnly,
   explanationStart,
+  fixedLine,
   inlineOptionsAt,
+  isEnd,
   isHeading,
   isManyCodesRow,
   joinLines,
@@ -94,6 +96,8 @@ interface RawQuestion {
   options: RawOption[];
   // Chữ cái ở các dòng "Đáp án: ..." trong câu.
   answers: string[];
+  fixedLetters: string[];
+  shuffleOptions: boolean;
   explanation: string;
   leftover: Line[];
 }
@@ -128,7 +132,9 @@ function breakInlineOptions(lines: readonly Line[]): Line[] {
   ];
 }
 
-function readBlock(block: Block): RawQuestion {
+function readBlock(input: Block): RawQuestion {
+  const fixed = input.lines.flatMap((l, i) => (i > 0 && fixedLine(l.text)) || []);
+  const block = { ...input, lines: input.lines.filter((l, i) => i === 0 || !fixedLine(l.text)) };
   const explainAt = block.lines.findIndex((l) => explanationStart(l.text) !== null);
   const body = breakInlineOptions(explainAt < 0 ? block.lines : block.lines.slice(0, explainAt));
   const tail = explainAt < 0 ? [] : block.lines.slice(explainAt);
@@ -208,6 +214,8 @@ function readBlock(block: Block): RawQuestion {
     content: joinLines(contentLines),
     options,
     answers,
+    fixedLetters: fixed.flatMap((f) => f.letters),
+    shuffleOptions: !fixed.some((f) => f.wholeQuestion),
     explanation: joinLines(explanation),
     leftover,
   };
@@ -261,17 +269,17 @@ function buildQuestion(raw: RawQuestion, index: number, tableAnswers: ReadonlySe
       label: String.fromCharCode(65 + i),
       content: o.content,
       is_correct: o === correct,
-      is_fixed: isFixedOption(o.content),
+      is_fixed: raw.fixedLetters.includes(o.label) || isFixedOption(o.content),
     })),
-    shuffle_options: true,
+    shuffle_options: raw.shuffleOptions,
     warning: null,
   };
   return { question, warnings };
 }
 
 const DURATION = /thời gian(?: làm bài)?\s*:?\s*(\d{1,3})\s*(?:phút|p(?!\p{L}))/iu;
-const SUBJECT = /(?<!\p{L})môn(?: thi| học)?\s*:\s*([^–|;(]+?)(?=\s*(?:[-–|;(]|thời gian|lớp|khối|$))/iu;
-const TITLE = /^((?:đề|bài)\s+(?:thi|kiểm tra|cương|ôn|luyện|khảo sát|tham khảo|minh họa|số).*|(?:kiểm tra|ôn tập).*)/iu;
+const SUBJECT = /(?<!\p{L}|chuyên )môn(?: thi| học)?\s*:\s*([^–|;(]+?)(?=\s*(?:[-–|;(]|thời gian|lớp|khối|$))/iu;
+const TITLE = /^((?:bộ đề|ngân hàng (?:đề|câu hỏi)).*|(?:đề|bài)\s+(?:thi|kiểm tra|cương|ôn|luyện|khảo sát|tham khảo|minh họa|số).*|(?:kiểm tra|ôn tập).*)/iu;
 // Đầu đề hai cột dán từ Word: "SỞ GD&ĐT ... ĐỀ THI THỬ ..."
 const TITLE_IN_LINE = /\s((?:ĐỀ|BÀI) (?:THI|KIỂM TRA|ÔN|LUYỆN|KHẢO SÁT|THAM KHẢO|MINH HỌA).*)/u;
 
@@ -342,9 +350,11 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
   const unassigned: UnassignedText[] = [];
 
   const setAside = (lines: readonly Line[], where: string, shouldWarn: (l: Line) => boolean) => {
+    // Sau chữ "Hết" chỉ còn phần ký tên.
+    const end = lines.findIndex((l) => isEnd(l.text));
     if (lines.length === 0) return;
     unassigned.push({ line: lines[0]!.number, text: lines.map((l) => l.text).join("\n") });
-    const first = lines.find(shouldWarn);
+    const first = lines.slice(0, end < 0 ? undefined : end).find(shouldWarn);
     if (first) {
       warnings.push(`Dòng ${first.number} (${where}) không thuộc câu nào: "${quote(first.text)}"`);
     }
@@ -353,7 +363,8 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
   setAside(
     preamble,
     "trước câu đầu tiên",
-    (l) => l.text.length > LONG_PREAMBLE_LINE || (startsNewSection(l.text) && !isHeading(l.text)),
+    (l) =>
+      (l.text.length > LONG_PREAMBLE_LINE && !/^(?:ghi chú|lưu ý)/iu.test(l.text)) || (startsNewSection(l.text) && !isHeading(l.text)),
   );
   if (blocks.length === 0) warnings.push('Không tìm thấy câu hỏi nào. Mỗi câu cần bắt đầu bằng "Câu 1:" hoặc "1."');
 

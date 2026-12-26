@@ -79,6 +79,54 @@ describe("chi tiết file Word", () => {
     expect(docx(p(...runs)).text).toBe(expected);
   });
 
+  const row = (...cells: string[]) =>
+    `<w:tr>${cells.map((c) => `<w:tc>${c.split("\n").map((line) => p(run(line))).join("")}</w:tc>`).join("")}</w:tr>`;
+  const table = (...rows: string[]) => `<w:tbl>${rows.join("")}</w:tbl>`;
+  const parsed = (body: string) => {
+    const { exam, unassigned } = parseExam(docx(body).text);
+    return { exam, unassigned, warnings: exam.exam_meta.detected_warnings };
+  };
+
+  it("ngân hàng câu hỏi dạng bảng, mỗi hàng một câu", () => {
+    const header = row("STT", "Mã", "Nội dung", "Đáp án", "Loại câu", "Cố định");
+    const { exam, unassigned, warnings } = parsed(
+      p(run("BỘ ĐỀ CÂU HỎI TRẮC NGHIỆM")) +
+        p(run("Khoa chuyên môn: Cơ khí")) +
+        p(run("Môn học: Vật liệu")) +
+        table(
+          header,
+          row("1", "C1-1-001", "Kim loại nào nhẹ?\nA. Sắt\nB. Nhôm\nC. Chì\nD. Đồng", "B", "Dễ", ""),
+          row("2", "C1-2-001", "Thép là gì?\nA. x\nB. y\nC. z\nD. t", "A", "TB", "D"),
+        ) +
+        // Bảng bị tách sang trang sau, không lặp lại tiêu đề.
+        table(row("3", "C1-3-001", "Gang là gì?\nA. x\nB. y\nC. z\nD. t", "D", "Khó", "x")) +
+        p(run("------ Hết ------")) +
+        table(row("Trưởng khoa\n(Ký tên)", "Người biên soạn\n(Ký tên)")),
+    );
+    expect(warnings).toEqual([]);
+    expect(exam.exam_meta).toMatchObject({ title: "BỘ ĐỀ CÂU HỎI TRẮC NGHIỆM", subject: "Vật liệu" });
+    expect(key(exam)).toBe("BAD");
+    expect(exam.questions.map((q) => q.content)).toEqual(["Kim loại nào nhẹ?", "Thép là gì?", "Gang là gì?"]);
+    expect(exam.questions.map((q) => q.difficulty)).toEqual(["nhan_biet", "thong_hieu", "van_dung"]);
+    expect(exam.questions.map((q) => q.options.map((o) => o.is_fixed).indexOf(true))).toEqual([-1, 3, -1]);
+    expect(exam.questions.map((q) => q.shuffle_options)).toEqual([true, true, false]);
+    expect(unassigned.at(-1)!.text).toContain("Trưởng khoa");
+  });
+
+  it("ngân hàng có cột riêng cho từng đáp án", () => {
+    const { exam, warnings } = parsed(
+      table(
+        row("Câu", "Câu hỏi", "A", "B", "C", "D", "Đáp án", "Giải thích"),
+        row("1", "Kim loại nào nhẹ?", "Sắt", "Nhôm", "Chì", "Đồng", "B", "Khối lượng riêng nhỏ"),
+        row("2", "Thép là gì?", "A. x", "B. y", "C. z", "D. t", "", ""),
+      ),
+    );
+    expect(key(exam)).toBe("B-");
+    expect(exam.questions[0]!.explanation).toBe("Khối lượng riêng nhỏ");
+    expect(exam.questions[1]!.options.map((o) => o.content)).toEqual(["x", "y", "z", "t"]);
+    expect(warnings).toEqual(["Câu 2 chưa xác định được đáp án đúng"]);
+  });
+
   it("báo số hình và công thức chưa đọc được", () => {
     const { text, warnings } = docx(p(run("Cho "), "<m:oMath/>", "<w:r><w:drawing/></w:r>"));
     expect(text).toBe("Cho [công thức][hình]");
