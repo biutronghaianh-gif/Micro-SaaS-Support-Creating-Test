@@ -10,7 +10,10 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
     "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
     "postgres": "^4.3.0"
   },
   "devDependencies": {

@@ -36,6 +36,20 @@ export interface UnassignedText {
   text: string;
 }
 
+// Kết quả đọc file Word hoặc PDF, đưa tiếp vào parseExam.
+export interface FileText {
+  // Đáp án được tô màu có thêm dấu * phía trước.
+  text: string;
+  warnings: string[];
+}
+
+export interface ParseOptions {
+  // Nội dung của file đáp án để riêng, ghép vào đề theo số câu.
+  answers?: string;
+  // Cảnh báo có sẵn từ bước đọc file, được đưa vào detected_warnings.
+  warnings?: readonly string[];
+}
+
 export interface ParseResult {
   exam: ParsedExam;
   unassigned: UnassignedText[];

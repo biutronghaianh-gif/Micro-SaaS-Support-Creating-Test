@@ -2,12 +2,18 @@
 
 Code nằm ở `src/lib/parser`. Không dùng AI, không đọc database và chạy được ở cả server lẫn trình duyệt.
 
-`parseExam(text)` trả về:
+```ts
+const exam = readDocx(bytes); // hoặc await readPdf(bytes)
+const key = await readPdf(keyBytes); // file đáp án riêng, nếu có
+parseExam(exam.text, { answers: key.text, warnings: [...exam.warnings, ...key.warnings] });
+```
+
+Với đề dán thì gọi thẳng `parseExam(text)`. Kết quả gồm:
 
 - `exam`: đề theo JSON chuẩn (`exam_meta`, `questions`), giống output của bộ đọc bằng AI sau này. Tên đề, môn và thời gian là `null` khi không tìm thấy.
 - `unassigned`: phần chữ không thuộc câu nào (tiêu đề, lời dẫn, đoạn văn dùng chung), kèm số dòng.
 
-Hàm không ném lỗi. Chỗ nào không chắc thì ghi vào `question.warning` và `exam_meta.detected_warnings`.
+`parseExam` không ném lỗi. `readDocx` và `readPdf` ném `DocxError`, `PdfError` với thông báo tiếng Việt khi không mở được file. Chỗ nào không chắc thì ghi vào `question.warning` và `exam_meta.detected_warnings`.
 
 ## Mẫu
 
@@ -25,15 +31,35 @@ Lời giải: Chủ ngữ số ít nên dùng "goes".
 - **Đáp án đúng:** `*` trước chữ cái, dòng `Đáp án: B`, hoặc bảng `1.B 2.A 3.D`.
 - **Lời giải:** `Lời giải:` hoặc `Giải thích:`.
 
+## File Word và PDF
+
+- Đáp án **tô màu** (vàng hoặc màu khác) được tính là đáp án đúng khi chữ cái, hoặc ít nhất nửa nội dung, có tô. Tô một từ khóa thì không tính.
+- Word: đọc được `Câu 1:`, `A.` do Word đánh số tự động, đáp án nằm trong bảng, và cách tô màu của Google Docs.
+- PDF: đọc được đề hai cột, phần tô màu xuất từ Word và phần tô bằng công cụ highlight của trình đọc PDF.
+- Khi chạy `readPdf` trong trình duyệt phải đặt `GlobalWorkerOptions.workerSrc` của `pdfjs-dist` trước. Ở server thì không cần.
+
+## File đáp án riêng
+
+Ghép theo số câu. Nhận các dạng:
+
+- `1.B 2.A 3.D`, `1-B`, `Câu 1: B`, kể cả mỗi câu một dòng
+- bảng lưới (một hàng số câu, một hàng chữ cái) hoặc bảng nhiều cột `Câu | Đáp án`
+- lời giải từng câu có `Đáp án: B` hoặc `Chọn B`; lời giải được đưa vào câu nếu đề chưa có
+- chính đề đó, nhưng đã đánh dấu đáp án
+
+File có nhiều cột cho nhiều mã đề thì không ghép và có cảnh báo.
+
 ## Đề không có đáp án
 
-Vẫn đọc đủ câu, mỗi câu thiếu có cảnh báo và không có đáp án nào `is_correct`. Phải bổ sung trước khi trộn: chọn từng câu, hoặc dán thêm bảng `1.B 2.A 3.D` vào cuối đề rồi đọc lại.
+Vẫn đọc đủ câu, mỗi câu thiếu có cảnh báo và không có đáp án nào `is_correct`. Phải bổ sung trước khi trộn: chọn từng câu, đưa thêm file đáp án, hoặc dán thêm bảng `1.B 2.A 3.D` vào cuối đề rồi đọc lại.
 
 Khi các nguồn mâu thuẫn (dấu `*` ở A nhưng ghi `Đáp án: B`), câu cũng để trống đáp án đúng và có cảnh báo.
 
 ## Giới hạn
 
-- Chỉ đọc chữ. Chưa đọc file `.docx`, ảnh hay PDF scan, và không thấy gạch chân hoặc tô đậm.
+- Chưa đọc ảnh, PDF scan, file `.doc` cũ. Hình và công thức trong Word được thay bằng `[hình]`, `[công thức]` kèm cảnh báo.
+- Chưa nhận đáp án đánh dấu bằng gạch chân, tô đậm hay chữ màu.
+- Tô màu chỉ nhận được từ file. Chữ dán vào ô nhập không còn màu.
+- PDF có phông chữ lỗi có thể ra sai dấu tiếng Việt. Nếu có bản Word thì nên dùng bản Word.
 - Chỉ đọc câu một lựa chọn. Câu đúng/sai và tự luận có cảnh báo.
 - Đoạn văn dùng chung nằm trong `unassigned`, chưa tự gắn vào nhóm câu.
-- Bảng đáp án dạng lưới (một hàng số câu, một hàng chữ cái) chưa đọc được.

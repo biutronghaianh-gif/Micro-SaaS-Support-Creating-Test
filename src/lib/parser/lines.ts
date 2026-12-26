@@ -7,7 +7,8 @@ export interface Line {
 }
 
 // Dòng đánh số trang khi chép từ PDF.
-const PAGE_NUMBER = /^(?:trang|page)\s*\d+(?:\s*(?:\/|of)\s*\d+.*)?$/iu;
+const PAGE_NUMBER =
+  /^(?:(?:trang|page)\s*\d+(?:\s*(?:\/|of)\s*\d+.*)?|mã đề.{0,40}(?:trang|page)\s*\d+\s*\/\s*\d+)$/iu;
 
 export function toLines(input: string): Line[] {
   const lines: Line[] = [];
@@ -78,6 +79,9 @@ export interface OptionPart {
   label: string;
   starred: boolean;
   text: string;
+  // Vị trí của dấu * hoặc chữ cái, và của nội dung, trong dòng đầu vào.
+  start: number;
+  contentStart: number;
 }
 
 const OPTION = /^(\*?)\s*([A-H])\s*([.):])\s*(.*)$/u;
@@ -87,7 +91,10 @@ export const optionLabel = (text: string): string | null => OPTION.exec(text)?.[
 const nextLetter = (letter: string) => String.fromCharCode(letter.charCodeAt(0) + 1);
 
 function findInline(text: string, letter: string, separator: string) {
-  const match = new RegExp(`\\s(\\*?)\\s?${letter}\\s?[${separator}]\\s?(?=\\S)`, "u").exec(text);
+  // "D." ở cuối dòng là đáp án có nội dung bị ngắt xuống dòng sau. Từ E trở đi thì không
+  // nhận, để "D. Vitamin E." không bị tách.
+  const next = letter <= "D" ? "(?=\\S|$)" : "(?=\\S)";
+  const match = new RegExp(`\\s(\\*?)\\s?${letter}\\s?[${separator}]\\s?${next}`, "u").exec(text);
   return match && { at: match.index, end: match.index + match[0].length, starred: match[1] === "*" };
 }
 
@@ -96,7 +103,10 @@ function findInline(text: string, letter: string, separator: string) {
 export function splitOptions(text: string, laterLabels: ReadonlySet<string>): OptionPart[] {
   const first = OPTION.exec(text);
   if (!first) return [];
-  const parts = [{ label: first[2]!, starred: first[1] === "*", text: first[4]! }];
+  const contentStart = text.length - first[4]!.length;
+  const parts: OptionPart[] = [
+    { label: first[2]!, starred: first[1] === "*", text: first[4]!, start: 0, contentStart },
+  ];
   for (;;) {
     const last = parts.at(-1)!;
     const label = nextLetter(last.label);
@@ -105,7 +115,10 @@ export function splitOptions(text: string, laterLabels: ReadonlySet<string>): Op
     if (!found) return parts;
     const rest = ` ${last.text}`.slice(found.end);
     last.text = ` ${last.text}`.slice(0, found.at).trim();
-    parts.push({ label, starred: found.starred, text: rest });
+    // found tính trên chuỗi có thêm một dấu cách ở đầu, nên end phải trừ 1.
+    const start = last.contentStart + found.at;
+    const contentStart = last.contentStart + found.end - 1;
+    parts.push({ label, starred: found.starred, text: rest, start, contentStart });
   }
 }
 
@@ -155,30 +168,64 @@ export interface AnswerTable {
   rest: Line[];
 }
 
+const GRID_NUMBERS = /^(?:câu(?: số| hỏi)? ?:? ?)?(\d{1,3}(?: \d{1,3})+)$/iu;
+const GRID_LETTERS = /^(?:(?:[Đđ]áp án|ĐÁP ÁN|[Đđ]\/?[Aa]) ?:? ?)?([A-H](?: [A-H])+)$/u;
+
+// Bảng lưới: một hàng số câu, ngay dưới là một hàng chữ cái. Hai hàng lệch số ô thì bỏ qua,
+// vì có ô trống là không biết chữ cái nào thuộc câu nào.
+function gridEntries(numbers: string, letters: string): AnswerTable["entries"] {
+  const n = GRID_NUMBERS.exec(numbers)?.[1]!.split(" ") ?? [];
+  const l = GRID_LETTERS.exec(letters)?.[1]!.split(" ") ?? [];
+  return n.length === l.length ? n.map((x, i) => ({ number: Number(x), letter: l[i]! })) : [];
+}
+
 // Lấy bảng "1.B 2.A 3.D" ra khỏi đề. Dòng chỉ có một cặp, như "1. B", chỉ được tính
-// khi nằm dưới tiêu đề "Đáp án" hoặc cạnh một dòng khác của bảng.
-export function takeAnswerTable(lines: readonly Line[]): AnswerTable {
+// khi nằm dưới tiêu đề "Đáp án" hoặc cạnh một dòng khác của bảng, trừ khi cả văn bản là đáp án.
+export function takeAnswerTable(lines: readonly Line[], onlyAnswers = false): AnswerTable {
   const heading = lines.map((l) => TABLE_HEADING.exec(l.text)?.[0] ?? "");
   const rows = lines.map((l, i) => {
     const text = l.text.slice(heading[i]!.length);
-    return TABLE_ROW.test(text) ? [...text.matchAll(new RegExp(PAIR, "giu"))] : [];
+    if (!TABLE_ROW.test(text)) return [];
+    return [...text.matchAll(new RegExp(PAIR, "giu"))].map(([, number, letter]) => ({
+      number: Number(number),
+      letter: letter!.toUpperCase(),
+    }));
   });
+  const inGrid = new Set<number>();
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const grid = gridEntries(lines[i]!.text, lines[i + 1]!.text);
+    if (grid.length === 0) continue;
+    rows[i] = grid;
+    rows[i + 1] = [];
+    inGrid.add(i).add(i + 1);
+  }
   const isHeadingOnly = (i: number) => heading[i] !== "" && heading[i]!.trim() === lines[i]?.text;
   const isRow = (i: number) =>
+    inGrid.has(i) ||
     rows[i]!.length > 1 ||
     (rows[i]!.length === 1 &&
-      ((rows[i - 1]?.length ?? 0) > 0 || (rows[i + 1]?.length ?? 0) > 0 || isHeadingOnly(i - 1)));
+      (onlyAnswers || (rows[i - 1]?.length ?? 0) > 0 || (rows[i + 1]?.length ?? 0) > 0 || isHeadingOnly(i - 1)));
 
   const entries: AnswerTable["entries"] = [];
   const rest: Line[] = [];
   lines.forEach((line, i) => {
     if (isRow(i)) {
-      for (const [, n, letter] of rows[i]!) {
-        entries.push({ number: Number(n), letter: letter!.toUpperCase() });
-      }
+      entries.push(...rows[i]!);
+      // "Câu 1: B" trong file đáp án có thể mở đầu một lời giải ở các dòng dưới.
+      if (onlyAnswers && rows[i]!.length === 1 && questionStart(line.text)) rest.push(line);
     } else if (!(isHeadingOnly(i) && i + 1 < lines.length && isRow(i + 1))) rest.push(line);
   });
   return { entries, rest };
+}
+
+// "1 A B C D": mỗi cột là đáp án của một mã đề.
+export const isManyCodesRow = (text: string) => /^(?:câu ?)?\d{1,3}(?: [A-H]){2,}$/iu.test(text);
+
+// Câu trong file đáp án: "B", "B. goes", "Chọn B". Trả về null nếu là lời văn.
+export function answerOnly(text: string): AnswerLine | null {
+  const match =
+    /^(?:=> ?)?(?:chọn (?:đáp án |phương án |câu )?)?([A-H])(?:$|\s*[.):,–-]\s*(.*)$)/iu.exec(text);
+  return match && { letters: [match[1]!.toUpperCase()], rest: match[2] ?? "" };
 }
 
 const HEADING =

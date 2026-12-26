@@ -1,9 +1,11 @@
 import { isFixedOption } from "./fixed";
 import {
   answerLine,
+  answerOnly,
   explanationStart,
   inlineOptionsAt,
   isHeading,
+  isManyCodesRow,
   joinLines,
   type Line,
   optionLabel,
@@ -15,7 +17,7 @@ import {
   takeTags,
   toLines,
 } from "./lines";
-import type { ParsedQuestion, ParseResult, UnassignedText } from "./types";
+import type { ParsedQuestion, ParseOptions, ParseResult, UnassignedText } from "./types";
 
 interface Block {
   number: number;
@@ -289,11 +291,54 @@ const quote = (text: string) => (text.length > 60 ? `${text.slice(0, 60).trimEnd
 // Phần đầu đề thường chỉ là tên trường, họ tên. Dài hơn mức này thì có thể là đoạn văn.
 const LONG_PREAMBLE_LINE = 200;
 
+interface AnswerSource {
+  letters: Map<number, Set<string>>;
+  explanations: Map<number, string>;
+  warnings: string[];
+}
+
+// Đọc phần đáp án để riêng: bảng đáp án, danh sách "Câu 1: B", lời giải từng câu,
+// hoặc chính đề đó nhưng đã đánh dấu đáp án.
+function readAnswers(input: string): AnswerSource {
+  const lines = toLines(input);
+  const { entries, rest } = takeAnswerTable(lines, true);
+  const letters = new Map<number, Set<string>>();
+  const explanations = new Map<number, string>();
+  const add = (n: number, letter: string) =>
+    letters.set(n, (letters.get(n) ?? new Set()).add(letter));
+
+  for (const { number, letter } of entries) add(number, letter);
+  for (const block of splitBlocks(rest).blocks) {
+    const raw = readBlock(block);
+    const found = [...raw.answers, ...raw.options.filter((o) => o.starred).map((o) => o.label)];
+    let explanation = raw.explanation;
+    if (raw.options.length < 2) {
+      // Dòng đầu là "B", hoặc một dòng của lời giải kết luận "Chọn B".
+      for (const [i, line] of block.lines.entries()) {
+        const text = i === 0 ? line.text : line.text.replace(/^(?!(?:=> ?)?chọn ).*/iu, "");
+        const answer = answerLine(text) ?? answerOnly(text);
+        if (!answer) continue;
+        found.push(...answer.letters);
+        if (i === 0) explanation ||= answer.rest;
+      }
+    }
+    for (const letter of found) add(block.number, letter);
+    if (explanation !== "") explanations.set(block.number, explanation);
+  }
+
+  const warnings: string[] = [];
+  if (lines.some((l) => isManyCodesRow(l.text))) {
+    warnings.push("Phần đáp án riêng có nhiều cột cho nhiều mã đề, hãy chỉ giữ cột của đề này");
+  } else if (letters.size === 0) warnings.push("Không đọc được đáp án nào trong phần đáp án riêng");
+  return { letters, explanations, warnings };
+}
+
 // Đọc đề dán theo mẫu, không dùng AI. Không ném lỗi: chỗ nào không chắc thì thành cảnh báo.
-export function parseExam(input: string): ParseResult {
+export function parseExam(input: string, options: ParseOptions = {}): ParseResult {
   const { entries, rest } = takeAnswerTable(toLines(input));
   const { preamble, blocks } = splitBlocks(rest);
-  const warnings: string[] = [];
+  const separate = options.answers === undefined ? null : readAnswers(options.answers);
+  const warnings: string[] = [...(options.warnings ?? []), ...(separate?.warnings ?? [])];
   const unassigned: UnassignedText[] = [];
 
   const setAside = (lines: readonly Line[], where: string, shouldWarn: (l: Line) => boolean) => {
@@ -329,6 +374,9 @@ export function parseExam(input: string): ParseResult {
   for (const { number, letter } of entries) {
     table.set(number, (table.get(number) ?? new Set()).add(letter));
   }
+  for (const [number, letters] of separate?.letters ?? []) {
+    table.set(number, new Set([...(table.get(number) ?? []), ...letters]));
+  }
   const ambiguous = [...table.keys()].filter((n) => byNumber.has(n) && !tableTarget(n));
   if (ambiguous.length > 0) {
     warnings.push(`Số câu bị lặp nên chưa dùng được bảng đáp án cho câu ${ambiguous.join(", ")}`);
@@ -342,7 +390,9 @@ export function parseExam(input: string): ParseResult {
   const questions = blocks.map((block, i) => {
     const name = isRepeated(block.number) ? `${block.number} (dòng ${block.line})` : `${block.number}`;
     const raw = raws[i]!;
-    const answers = tableTarget(block.number) === raw ? table.get(block.number) : undefined;
+    const isTarget = tableTarget(block.number) === raw;
+    const answers = isTarget ? table.get(block.number) : undefined;
+    if (isTarget) raw.explanation ||= separate?.explanations.get(block.number) ?? "";
     const { question, warnings: found } = buildQuestion(raw, i, answers ?? new Set());
 
     const previous = blocks[i - 1]?.number ?? 0;

@@ -82,6 +82,13 @@ describe("cách viết số câu và đáp án", () => {
     expect(contents(q!)).toEqual(["Viêm gan B. Mãn tính", "Khô mắt", "x", "y"]);
   });
 
+  it("đáp án bị ngắt dòng ngay sau chữ cái", () => {
+    const [q] = parse("Câu 1: Hỏi\nA. Huế B. Vinh C. Đà Nẵng D.\nCần Thơ").questions;
+    expect(contents(q!)).toEqual(["Huế", "Vinh", "Đà Nẵng", "Cần Thơ"]);
+    const [vitamin] = parse("Câu 1: Hỏi\nA. Vitamin B.\nB. Vitamin C.\nC. x\nD. Vitamin E.").questions;
+    expect(contents(vitamin!)).toEqual(["Vitamin B.", "Vitamin C.", "x", "Vitamin E."]);
+  });
+
   it("hội thoại A: B: trong câu hỏi không phải là đáp án", () => {
     const [q] = parse(`Câu 1: Choose the reply.\nA: How are you?\nB: ______\n${BODY}`).questions;
     expect(q!.content).toBe("Choose the reply.\nA: How are you?\nB: ______");
@@ -139,6 +146,40 @@ describe("đáp án đúng", () => {
     const [q] = parse(`Câu 1: Hỏi\n${BODY}\nĐáp án: B vì chủ ngữ số ít`).questions;
     expect(q!.explanation).toBe("vì chủ ngữ số ít");
     expect(correct(q!)).toBe("B");
+  });
+});
+
+describe("đáp án để riêng", () => {
+  const withKey = (answers: string, text = exam(3)) => parseExam(text, { answers }).exam;
+  const letters = (answers: string, text?: string) =>
+    withKey(answers, text).questions.map((q) => correct(q) || "-").join("");
+
+  it.each([
+    "1.B 2.A 3.D",
+    "1. B\n2. A\n3. D",
+    "ĐÁP ÁN ĐỀ SỐ 1\nCâu 1: B\nCâu 2: A\nCâu 3: D",
+    "Câu 1 2 3\nĐáp án B A D",
+    "Câu 1 2\nĐáp án B A\nCâu 3 4\nĐáp án D A",
+    "Câu Đáp án Câu Đáp án\n1 B 3 D\n2 A",
+    "Câu 1: B. goes\nCâu 2: A. go\nCâu 3: D. gone",
+    "Câu 1: Vì chủ ngữ số ít.\nChọn B\nCâu 2: Theo SGK.\nChọn đáp án A.\nCâu 3: Đáp án: D",
+    exam(3).replace("B. goes", "*B. goes").replace(/(Câu 2[^]*?)A\./, "$1*A.").replace(/D\. gone$/, "*D. gone"),
+  ])("%j", (answers) => {
+    expect(letters(answers)).toBe("BAD");
+  });
+
+  it("lấy lời giải từ file đáp án khi đề chưa có", () => {
+    const { questions } = withKey("Câu 1: B\nLời giải: chủ ngữ số ít\nCâu 2: A");
+    expect(questions.map((q) => q.explanation)).toEqual(["chủ ngữ số ít", null, null]);
+  });
+
+  it("không đoán khi file đáp án mâu thuẫn, thiếu câu, có nhiều mã đề hoặc không đọc được", () => {
+    expect(letters("1.B 2.A", exam(3).replace("A. go", "*A. go"))).toBe("-A-");
+    expect(letters("A dog\nCâu 1: A dog ran away")).toBe("---");
+    const codes = withKey("Câu 101 102 103\n1 A B C\n2 B C D");
+    expect(codes.questions.every((q) => correct(q) === "")).toBe(true);
+    expect(codes.exam_meta.detected_warnings.join()).toContain("nhiều mã đề");
+    expect(withKey("xin chào").exam_meta.detected_warnings.join()).toContain("Không đọc được đáp án nào");
   });
 });
 
