@@ -1,5 +1,6 @@
 import { findRanges } from "@/lib/passage";
 import { plainText } from "@/lib/rich-text";
+import { chapterHeading, chapterLabels, chapterLine } from "./chapter";
 import { isFixedOption } from "./fixed";
 import {
   answerLine,
@@ -101,6 +102,7 @@ interface RawQuestion {
   answers: string[];
   fixedLetters: string[];
   shuffleOptions: boolean;
+  chapter: string | null;
   explanation: string;
   leftover: Line[];
 }
@@ -137,7 +139,11 @@ function breakInlineOptions(lines: readonly Line[]): Line[] {
 
 function readBlock(input: Block): RawQuestion {
   const fixed = input.lines.flatMap((l, i) => (i > 0 && fixedLine(l.text)) || []);
-  const block = { ...input, lines: input.lines.filter((l, i) => i === 0 || !fixedLine(l.text)) };
+  const chapter = input.lines.flatMap((l, i) => (i > 0 && chapterLine(l.text)) || [])[0] ?? null;
+  const block = {
+    ...input,
+    lines: input.lines.filter((l, i) => i === 0 || !(fixedLine(l.text) || chapterLine(l.text))),
+  };
   const explainAt = block.lines.findIndex((l) => explanationStart(l.text) !== null);
   const body = breakInlineOptions(explainAt < 0 ? block.lines : block.lines.slice(0, explainAt));
   const tail = explainAt < 0 ? [] : block.lines.slice(explainAt);
@@ -219,6 +225,7 @@ function readBlock(input: Block): RawQuestion {
     answers,
     fixedLetters: fixed.flatMap((f) => f.letters),
     shuffleOptions: !fixed.some((f) => f.wholeQuestion),
+    chapter,
     explanation: joinLines(explanation),
     leftover,
   };
@@ -369,6 +376,23 @@ export function readAnswers(input: string): AnswerSource {
   return { letters, explanations, warnings };
 }
 
+// Đề mục chương áp dụng cho các câu đứng sau, tới đề mục kế tiếp.
+function readChapters(preamble: readonly Line[], raws: readonly RawQuestion[]): (string | null)[] {
+  const headingsIn = (lines: readonly Line[]) => lines.flatMap((l) => chapterHeading(l.text) ?? []);
+  const opening = headingsIn(preamble);
+  const headings = [...opening];
+  // Nhiều chương liền nhau ở đầu đề là mục lục, không phải đề mục của câu đầu tiên.
+  let current = opening.length === 1 ? opening[0]! : null;
+  const raw = raws.map((question) => {
+    const chapter = question.chapter ?? current;
+    const next = headingsIn(question.leftover);
+    headings.push(...next);
+    current = next.at(-1) ?? current;
+    return chapter;
+  });
+  return chapterLabels(raw, headings, preamble.map((l) => l.text));
+}
+
 // Đọc đề dán theo mẫu, không dùng AI. Không ném lỗi: chỗ nào không chắc thì thành cảnh báo.
 export function parseExam(input: string, options: ParseOptions = {}): ParseResult {
   const { entries, rest } = takeAnswerTable(toLines(input));
@@ -407,7 +431,8 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
     return [...before, ...after];
   };
 
-  const setAside = (lines: readonly Line[], where: string, shouldWarn: (l: Line) => boolean) => {
+  const setAside = (all: readonly Line[], where: string, shouldWarn: (l: Line) => boolean) => {
+    const lines = all.filter((l) => chapterHeading(l.text) === null);
     // Sau chữ "Hết" chỉ còn phần ký tên.
     const end = lines.findIndex((l) => isEnd(l.text));
     if (lines.length === 0) return;
@@ -417,6 +442,8 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
       warnings.push(`Dòng ${first.number} (${where}) không thuộc câu nào: "${quote(first.text)}"`);
     }
   };
+
+  const chapters = readChapters(preamble, raws);
 
   // Phần đầu đề chỉ gồm các dòng trước lời dẫn, để không lấy nhầm tên đề trong đoạn văn.
   const header = takePassage(preamble, 0);
@@ -487,6 +514,7 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
 
   return {
     exam: { exam_meta: { ...meta, detected_warnings: warnings }, questions },
+    chapters,
     passages,
     unassigned,
   };

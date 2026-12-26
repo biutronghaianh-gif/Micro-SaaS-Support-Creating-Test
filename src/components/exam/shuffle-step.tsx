@@ -9,7 +9,7 @@ import type { ToastMessage } from "@/components/ui/toast";
 import type { Action, Step, Workspace } from "@/hooks/use-workspace";
 import { answerMatrix, toCsv, toTsv } from "@/lib/answer-key";
 import { MAX_CODES, printedQuestions, randomSeed } from "@/lib/exam/batch";
-import { problemsOf, toSnapshot } from "@/lib/exam/draft";
+import { chosenQuestions, problemsOf, toSnapshot } from "@/lib/exam/draft";
 import type { ExamDraft, ShuffleConfig } from "@/lib/exam/types";
 import { NumberField } from "./number-field";
 
@@ -36,8 +36,9 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
   // Chỉ dựng tất cả mã đề lúc in, vì đề dài nhân nhiều mã thì rất nặng.
   const [printingAll, setPrintingAll] = useState(false);
 
-  const blocked = draft.questions.filter((q) => problemsOf(q).length > 0).length;
-  const canShuffle = blocked === 0 && draft.questions.length > 0;
+  const chosen = chosenQuestions(draft);
+  const blocked = chosen.filter((q) => problemsOf(q).length > 0).length;
+  const canShuffle = blocked === 0 && chosen.length > 0;
   const edited = useMemo(
     () => batch !== null && JSON.stringify(toSnapshot(draft)) !== JSON.stringify(batch.snapshot),
     [batch, draft],
@@ -197,6 +198,12 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
             className="field h-9 font-mono"
           />
           <p className="text-muted mt-1.5 text-xs">Nhập lại seed cũ với cùng đề để có lại đúng bộ mã đó.</p>
+          {draft.pick && (
+            <p className="text-muted mt-1.5 text-xs">
+              Mọi mã dùng chung {chosen.length} câu rút từ ngân hàng {draft.questions.length} câu, mã rút câu{" "}
+              <span className="font-mono">{draft.pick.seed}</span>.
+            </p>
+          )}
         </div>
 
         <button
@@ -233,7 +240,7 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
         {shuffleError && <Notice>{shuffleError}</Notice>}
         {!canShuffle && (
           <Notice action={{ label: "Sửa câu hỏi", onClick: () => onStep(2) }}>
-            {draft.questions.length === 0
+            {chosen.length === 0
               ? "Đề chưa có câu hỏi nào."
               : `Còn ${blocked} câu chưa trộn được vì thiếu đáp án đúng hoặc nội dung.`}
           </Notice>
@@ -296,6 +303,12 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
                   <h2 className="font-bold">Bảng đáp án: {draft.title || "Đề trắc nghiệm"}</h2>
                   <p className="text-muted mt-0.5 mb-4 text-xs">
                     Mã trộn <span className="font-mono">{batch.config.seed}</span>
+                    {draft.pick && (
+                      <>
+                        {" "}
+                        · Mã rút câu <span className="font-mono">{draft.pick.seed}</span>
+                      </>
+                    )}
                   </p>
                   <div className="overflow-x-auto print:overflow-visible">
                     <AnswerKeyTable rows={matrix} />

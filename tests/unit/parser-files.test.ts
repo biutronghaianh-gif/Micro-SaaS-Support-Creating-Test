@@ -104,13 +104,13 @@ describe("chi tiết file Word", () => {
     `<w:tr>${cells.map((c) => `<w:tc>${c.split("\n").map((line) => p(run(line))).join("")}</w:tc>`).join("")}</w:tr>`;
   const table = (...rows: string[]) => `<w:tbl>${rows.join("")}</w:tbl>`;
   const parsed = (body: string) => {
-    const { exam, unassigned } = parseExam(docx(body).text);
-    return { exam, unassigned, warnings: exam.exam_meta.detected_warnings };
+    const { exam, chapters, unassigned } = parseExam(docx(body).text);
+    return { exam, chapters, unassigned, warnings: exam.exam_meta.detected_warnings };
   };
 
   it("ngân hàng câu hỏi dạng bảng, mỗi hàng một câu", () => {
     const header = row("STT", "Mã", "Nội dung", "Đáp án", "Loại câu", "Cố định");
-    const { exam, unassigned, warnings } = parsed(
+    const { exam, chapters, unassigned, warnings } = parsed(
       p(run("BỘ ĐỀ CÂU HỎI TRẮC NGHIỆM")) +
         p(run("Khoa chuyên môn: Cơ khí")) +
         p(run("Môn học: Vật liệu")) +
@@ -131,7 +131,33 @@ describe("chi tiết file Word", () => {
     expect(exam.questions.map((q) => q.difficulty)).toEqual(["nhan_biet", "thong_hieu", "van_dung"]);
     expect(exam.questions.map((q) => q.options.map((o) => o.is_fixed).indexOf(true))).toEqual([-1, 3, -1]);
     expect(exam.questions.map((q) => q.shuffle_options)).toEqual([true, true, false]);
+    expect(chapters).toEqual(["Chương 1", "Chương 1", "Chương 1"]);
     expect(unassigned.at(-1)!.text).toContain("Trưởng khoa");
+  });
+
+  it("chương lấy từ cột Chương hoặc hàng gộp ô", () => {
+    const options = "\nA. x\nB. y\nC. z\nD. t";
+    const byColumn = parsed(
+      table(
+        row("STT", "Chương", "Nội dung", "Đáp án"),
+        row("1", "1", `Một?${options}`, "A"),
+        row("2", "Hàm số", `Hai?${options}`, "B"),
+        row("3", "", `Ba?${options}`, "B"),
+      ),
+    );
+    expect(byColumn.chapters).toEqual(["Chương 1", "Hàm số", null]);
+    const byRow = parsed(
+      table(
+        row("STT", "Nội dung", "Đáp án"),
+        row("Chương 1: Hàm số"),
+        row("1", `Một?${options}`, "A"),
+        row("Chương 2: Mũ"),
+        row("2", `Hai?${options}`, "B"),
+      ),
+    );
+    expect(byRow.chapters).toEqual(["Chương 1: Hàm số", "Chương 2: Mũ"]);
+    expect(byRow.warnings).toEqual([]);
+    expect(key(byRow.exam)).toBe("AB");
   });
 
   it("ngân hàng có cột riêng cho từng đáp án", () => {

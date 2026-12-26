@@ -11,6 +11,7 @@ parseExam(exam.text, { answers: key.text, warnings: [...exam.warnings, ...key.wa
 Với đề dán thì gọi thẳng `parseExam(text)`. Kết quả gồm:
 
 - `exam`: đề theo JSON chuẩn (`exam_meta`, `questions`), giống output của bộ đọc bằng AI sau này. Tên đề, môn và thời gian là `null` khi không tìm thấy.
+- `chapters`: chương của từng câu, theo thứ tự trong `exam.questions`, `null` khi không rõ. Để riêng vì JSON chuẩn không có trường này.
 - `passages`: lời dẫn và đoạn văn dùng chung, kèm các câu dùng nó.
 - `unassigned`: phần chữ còn lại không thuộc câu nào (tên trường, đề mục), kèm số dòng. Dòng đã đọc thành tên đề, môn, thời gian và ô họ tên không nằm ở đây.
 
@@ -66,9 +67,20 @@ Bảng có hàng tiêu đề, mỗi hàng một câu. Thứ tự cột tùy ý:
 | Đáp án đúng | `Đáp án`, `Đáp án đúng` |
 | Mức độ | `Loại câu`, `Mức độ`, `Độ khó`: Dễ = `nhan_biet`, TB = `thong_hieu`, Khó = `van_dung`, Rất khó = `van_dung_cao` |
 | Cố định | chữ cái (`D`) thì giữ yên đáp án đó, `x` hoặc `có` thì không đảo đáp án của câu |
+| Chương | `Chương`, `Tên chương`, `Chủ đề`; ghi số hoặc tên |
+| Mã câu | `Mã`, `Mã câu`: `C2-1-003` là câu của chương 2, dùng khi không có cột chương |
 | Lời giải | `Lời giải`, `Giải thích` |
 
-Cột khác, như `Mã`, được bỏ qua. Khi gõ tay cũng dùng được dòng `Cố định: D`.
+Cột khác được bỏ qua. Khi gõ tay cũng dùng được dòng `Cố định: D`.
+
+## Chương
+
+Lấy theo thứ tự ưu tiên:
+
+1. Dòng `Chương: 2` hoặc `Chương: Hàm số` trong câu, cột chương hoặc mã câu trong bảng.
+2. Đề mục `Chương 2: Phần cứng` (cả `Chủ đề`, `Chuyên đề`) đứng trước câu, kể cả hàng gộp ô trong bảng. Áp dụng tới đề mục kế tiếp. Nhiều đề mục liền nhau ở đầu đề được coi là mục lục.
+
+Tên chương chỉ cần ghi một lần, ở đề mục hoặc ở chú thích đầu đề dạng `C1: Tổng quan; C2: Phần cứng`.
 
 ## File đáp án riêng
 

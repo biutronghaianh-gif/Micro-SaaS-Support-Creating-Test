@@ -6,12 +6,13 @@ import { type ReactNode, useEffect, useId, useRef } from "react";
 interface DialogProps {
   title: string;
   description?: string;
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }
 
 // Chỉ render khi cần mở. Thẻ <dialog> lo sẵn phím Esc và giữ con trỏ bên trong.
-export function Dialog({ title, description, onClose, children }: DialogProps) {
+export function Dialog({ title, description, wide = false, onClose, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -32,7 +33,7 @@ export function Dialog({ title, description, onClose, children }: DialogProps) {
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="border-brand-900 text-ink m-auto w-[calc(100%-2rem)] max-w-lg border-2 bg-white backdrop:bg-black/40 print:hidden"
+      className={`border-brand-900 text-ink m-auto w-[calc(100%-2rem)] border-2 bg-white backdrop:bg-black/40 print:hidden ${wide ? "max-w-3xl" : "max-w-lg"}`}
     >
       <div className="p-5 sm:p-6">
         <div className="border-line mb-4 flex items-start justify-between gap-3 border-b pb-3">

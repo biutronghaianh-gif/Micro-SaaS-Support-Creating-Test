@@ -1,15 +1,17 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ListChecks, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Dices, ListChecks, Plus } from "lucide-react";
 import { type Dispatch, Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { RichText } from "@/components/ui/rich-text";
 import type { ToastMessage } from "@/components/ui/toast";
 import type { Action, Step } from "@/hooks/use-workspace";
-import { type AppliedKey, needsReview, problemsOf, removeGroup, setGroup } from "@/lib/exam/draft";
-import type { DraftQuestion, ExamDraft } from "@/lib/exam/types";
+import { type AppliedKey, chosenQuestions, needsReview, problemsOf, removeGroup, setGroup } from "@/lib/exam/draft";
+import type { DraftQuestion, ExamDraft, QuestionPick } from "@/lib/exam/types";
+import { chaptersOf } from "@/lib/pick";
 import { AnswerKeyDialog } from "./answer-key-dialog";
 import { PassageCard, PassageForm, type PassageValue } from "./passage-card";
-import { QuestionCard } from "./question-card";
+import { PickDialog } from "./pick-dialog";
+import { CHAPTER_LIST_ID, DIFFICULTIES, QuestionCard } from "./question-card";
 
 const hasFixed = (q: DraftQuestion) => q.options.some((o) => o.isFixed);
 
@@ -18,7 +20,15 @@ const FILTERS = [
   { id: "review", label: "Cần kiểm tra", test: needsReview },
   { id: "fixed", label: "Có đáp án cố định", test: hasFixed },
 ] as const;
-type FilterId = (typeof FILTERS)[number]["id"];
+type FilterId = (typeof FILTERS)[number]["id"] | "picked";
+
+function levelSummary(questions: readonly DraftQuestion[]): string {
+  return Object.entries(DIFFICULTIES)
+    .map(([level, label]) => ({ label, count: questions.filter((q) => q.difficulty === level).length }))
+    .filter(({ count }) => count > 0)
+    .map(({ label, count }) => `${count} ${label}`)
+    .join(", ");
+}
 
 interface ReviewStepProps {
   draft: ExamDraft;
@@ -28,13 +38,12 @@ interface ReviewStepProps {
 }
 
 export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps) {
-  const { questions } = draft;
+  const { questions, pick } = draft;
+  const chosen = chosenQuestions(draft);
   // Danh sách câu chốt lúc bấm lọc, để câu đang sửa không biến mất ngay khi hết lỗi.
-  const [filter, setFilter] = useState<{ id: FilterId; ids: ReadonlySet<string> | null }>({
-    id: "all",
-    ids: null,
-  });
+  const [filter, setFilter] = useState<{ id: FilterId; ids: ReadonlySet<string> | null }>(() => (pick ? { id: "picked", ids: new Set(pick.ids) } : { id: "all", ids: null }));
   const [keyOpen, setKeyOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [attaching, setAttaching] = useState<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const scrollToNew = useRef(false);
@@ -69,9 +78,22 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
     card?.querySelector("textarea")?.focus({ preventScroll: true });
   }, [questions.length]);
 
-  const show = (id: FilterId) => {
+  const show = (id: (typeof FILTERS)[number]["id"]) => {
     const { test } = FILTERS.find((f) => f.id === id)!;
     setFilter({ id, ids: id === "all" ? null : new Set(questions.filter(test).map((q) => q.id)) });
+  };
+
+  const applyPick = (next: QuestionPick | null) => {
+    const apply = (value: QuestionPick | null) => {
+      dispatch({ type: "pick", pick: value });
+      setFilter(value ? { id: "picked", ids: new Set(value.ids) } : { id: "all", ids: null });
+    };
+    apply(next);
+    setPicking(false);
+    onToast({
+      text: next ? `Đã rút ${next.ids.length} câu từ ngân hàng ${questions.length} câu.` : `Đã dùng lại cả ${questions.length} câu.`,
+      undo: () => apply(pick),
+    });
   };
 
   // Mỗi đoạn dùng chung hiện trên câu đầu tiên đang hiện của nhóm.
@@ -94,21 +116,21 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
     });
   };
 
-  const unanswered = questions.filter((q) => q.options.length > 0 && !q.options.some((o) => o.isCorrect)).length;
-  const blocked = questions.filter((q) => problemsOf(q).length > 0).length;
+  const unanswered = chosen.filter((q) => q.options.length > 0 && !q.options.some((o) => o.isCorrect)).length;
+  const blocked = chosen.filter((q) => problemsOf(q).length > 0);
   const visible = questions
     .map((question, i) => ({ question, number: i + 1 }))
     .filter(({ question }) => filter.ids === null || filter.ids.has(question.id));
 
   const next = () => {
-    if (blocked === 0 && questions.length > 0) return onStep(3);
-    show("review");
+    if (blocked.length === 0 && chosen.length > 0) return onStep(3);
+    setFilter({ id: "review", ids: new Set(blocked.map((q) => q.id)) });
     window.scrollTo({ top: 0 });
     onToast({
       text:
-        questions.length === 0
+        chosen.length === 0
           ? "Đề chưa có câu hỏi nào."
-          : `Còn ${blocked} câu chưa trộn được, hãy sửa các câu đang hiện.`,
+          : `Còn ${blocked.length} câu chưa trộn được, hãy sửa các câu đang hiện.`,
     });
   };
 
@@ -128,6 +150,9 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setPicking(true)} className="btn btn-outline h-10 px-4 text-xs">
+              <Dices className="text-brand-700 size-4" /> Rút câu ngẫu nhiên
+            </button>
             <button type="button" onClick={() => setKeyOpen(true)} className="btn btn-outline h-10 px-4 text-xs">
               <ListChecks className="text-brand-700 size-4" /> Nhập bảng đáp án
             </button>
@@ -148,6 +173,16 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
           </div>
         </div>
         <div className="border-line mt-4 flex flex-wrap items-center gap-1.5 border-t pt-4">
+          {pick && (
+            <button
+              type="button"
+              aria-pressed={filter.id === "picked"}
+              onClick={() => setFilter({ id: "picked", ids: new Set(pick.ids) })}
+              className="chip h-9 px-3 text-xs"
+            >
+              Đã rút ({chosen.length})
+            </button>
+          )}
           {FILTERS.map(({ id, label, test }) => (
             <button
               key={id}
@@ -161,6 +196,30 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
           ))}
         </div>
       </div>
+
+      {pick && (
+        <div className="border-brand-200 bg-brand-50 mb-4 flex flex-wrap items-center justify-between gap-3 border p-4 text-sm">
+          <div className="min-w-0 flex-1 basis-60">
+            <p>
+              <strong>
+                Đề gồm {chosen.length} câu rút từ ngân hàng {questions.length} câu
+              </strong>
+              {levelSummary(chosen) && `: ${levelSummary(chosen)}`}.
+            </p>
+            <p className="text-muted mt-1 text-xs">
+              Mã rút câu <span className="font-mono">{pick.seed}</span>. Câu thêm mới chỉ vào ngân hàng, muốn dùng thì rút lại.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setPicking(true)} className="btn btn-outline h-9 px-3 text-xs">
+              Rút lại
+            </button>
+            <button type="button" onClick={() => applyPick(null)} className="btn btn-outline h-9 px-3 text-xs">
+              Dùng cả {questions.length} câu
+            </button>
+          </div>
+        </div>
+      )}
 
       {unanswered > 0 && (
         <div className="border-warn-300 bg-warn-50 text-warn-800 mb-4 flex flex-wrap items-center justify-between gap-3 border p-4 text-sm">
@@ -229,6 +288,10 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
         </details>
       )}
 
+      <datalist id={CHAPTER_LIST_ID}>
+        {chaptersOf(questions).map((chapter) => chapter && <option key={chapter} value={chapter} />)}
+      </datalist>
+
       <div ref={list} className="space-y-3">
         {visible.map(({ question, number }, i) => {
           const { groupId } = question;
@@ -264,6 +327,7 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
         </button>
       </div>
 
+      {picking && <PickDialog draft={draft} onPick={applyPick} onClose={() => setPicking(false)} />}
       {keyOpen && <AnswerKeyDialog questions={questions} onApply={applyKey} onClose={() => setKeyOpen(false)} />}
     </div>
   );

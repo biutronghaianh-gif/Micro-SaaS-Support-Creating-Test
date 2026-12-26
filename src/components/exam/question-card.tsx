@@ -15,6 +15,8 @@ export const DIFFICULTIES = {
   van_dung_cao: "Vận dụng cao",
 } satisfies Record<NonNullable<DraftQuestion["difficulty"]>, string>;
 
+export const CHAPTER_LIST_ID = "chapters";
+
 interface QuestionCardProps {
   question: DraftQuestion;
   number: number;
@@ -65,6 +67,18 @@ export const QuestionCard = memo(function QuestionCard({
               </option>
             ))}
           </select>
+          <input
+            aria-label={`Chương câu ${number}`}
+            list={CHAPTER_LIST_ID}
+            value={question.chapter ?? ""}
+            title={question.chapter ?? undefined}
+            placeholder="Chưa có chương"
+            onChange={(e) => {
+              const chapter = e.target.value || null;
+              update((q) => ({ ...q, chapter }));
+            }}
+            className="border-line text-muted h-8 w-44 border bg-white px-2 text-xs font-semibold text-ellipsis"
+          />
           <label className="text-muted flex h-8 items-center gap-1.5 text-xs font-medium">
             <input
               type="checkbox"

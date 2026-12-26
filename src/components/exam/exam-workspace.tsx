@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { AppHeader } from "@/components/layout/app-header";
 import { Toast, type ToastMessage } from "@/components/ui/toast";
 import { type Step, useWorkspace } from "@/hooks/use-workspace";
+import { chosenQuestions } from "@/lib/exam/draft";
 import type { ExamDraft } from "@/lib/exam/types";
 import { AiDialog } from "./ai-dialog";
 import { ReviewStep } from "./review-step";
@@ -38,7 +39,7 @@ export function ExamWorkspace() {
     <div className="flex min-h-screen flex-col">
       <AppHeader
         step={state.step}
-        questionCount={draft?.questions.length ?? null}
+        questionCount={draft && chosenQuestions(draft).length}
         onStep={go}
         onOpenAi={() => setAiOpen(true)}
       />
