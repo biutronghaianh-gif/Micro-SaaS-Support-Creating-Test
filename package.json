@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
@@ -13,13 +16,21 @@
     "@xmldom/xmldom": "^0.9.12",
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.4",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
     "pdfjs-dist": "^6.5.438",
-    "postgres": "^4.3.0"
+    "postgres": "^4.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "drizzle-kit": "^0.31.11",
+    "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

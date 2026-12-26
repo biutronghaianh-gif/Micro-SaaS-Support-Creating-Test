@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-be-vietnam), system-ui, "Segoe UI", sans-serif;
+
+  --color-brand-50: #f0fdf4;
+  --color-brand-100: #dcfce7;
+  --color-brand-200: #bbf7d0;
+  --color-brand-600: #16a34a;
+  --color-brand-700: #15803d;
+  --color-brand-800: #166534;
+  --color-brand-900: #14532d;
+
+  --color-canvas: #f5f8f6;
+  --color-field: #fafcfa;
+  --color-line: #d1ddd5;
+  --color-line-strong: #9cb5a4;
+  --color-ink: #112217;
+  --color-muted: #4b6354;
+
+  --color-warn-50: #fefce8;
+  --color-warn-300: #fde047;
+  --color-warn-500: #eab308;
+  --color-warn-800: #854d0e;
+
+  /* Mọi thành phần đều góc vuông, chỉ khung tải file được bo tròn. */
+  --radius-*: initial;
+  --radius-dropzone: 24px;
+}
+
+@layer base {
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-700);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 border font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55;
+  }
+  .btn-primary {
+    @apply border-brand-700 bg-brand-700 text-white enabled:hover:border-brand-800 enabled:hover:bg-brand-800;
+  }
+  .btn-outline {
+    @apply border-line-strong text-ink enabled:hover:border-brand-700 enabled:hover:bg-brand-50 enabled:hover:text-brand-900 bg-white;
+  }
+  .btn-soft {
+    @apply border-brand-200 bg-brand-50 text-brand-800 enabled:hover:bg-brand-100;
+  }
+  .chip {
+    @apply border-line text-muted enabled:hover:border-brand-700 border bg-white font-semibold transition-colors aria-pressed:border-brand-700 aria-pressed:bg-brand-700 aria-pressed:text-white;
+  }
+  .panel {
+    @apply border-line border bg-white;
+  }
+  .field {
+    @apply border-line-strong focus:border-brand-700 w-full border bg-white px-3 text-base outline-none sm:text-sm;
+  }
+  .eyebrow {
+    @apply text-brand-700 text-[11px] font-bold tracking-wider uppercase;
+  }
+}
+
+@page {
+  size: A4;
+  margin: 14mm 15mm 16mm;
+
+  @bottom-center {
+    content: "Trang " counter(page);
+    font: 9pt sans-serif;
+  }
+}
+
+@media print {
+  body {
+    background: white;
+  }
+}

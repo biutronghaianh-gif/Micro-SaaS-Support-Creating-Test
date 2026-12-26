@@ -299,7 +299,7 @@ const quote = (text: string) => (text.length > 60 ? `${text.slice(0, 60).trimEnd
 // Phần đầu đề thường chỉ là tên trường, họ tên. Dài hơn mức này thì có thể là đoạn văn.
 const LONG_PREAMBLE_LINE = 200;
 
-interface AnswerSource {
+export interface AnswerSource {
   letters: Map<number, Set<string>>;
   explanations: Map<number, string>;
   warnings: string[];
@@ -307,7 +307,7 @@ interface AnswerSource {
 
 // Đọc phần đáp án để riêng: bảng đáp án, danh sách "Câu 1: B", lời giải từng câu,
 // hoặc chính đề đó nhưng đã đánh dấu đáp án.
-function readAnswers(input: string): AnswerSource {
+export function readAnswers(input: string): AnswerSource {
   const lines = toLines(input);
   const { entries, rest } = takeAnswerTable(lines, true);
   const letters = new Map<number, Set<string>>();
