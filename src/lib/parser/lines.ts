@@ -1,4 +1,5 @@
 import { IMAGE_TEXT, plainText } from "@/lib/rich-text";
+import { chapterHeading } from "./chapter";
 import type { ParsedQuestion } from "./types";
 
 export interface Line {
@@ -260,6 +261,6 @@ const SHARED_INTRO = /^(?:read the (?:following|passage|text)|mark the letter|đ
 const ROMAN_HEADING = /^[IVX]+\s?[.):–-]\s*\p{Lu}/u;
 
 export const isEnd = (text: string) => /^[-–—=_*. ]*(?:hết|the end)[-–—=_*. ]*$/iu.test(text);
-export const isHeading = (text: string) => HEADING.test(text) || ROMAN_HEADING.test(text);
+export const isHeading = (text: string) => HEADING.test(text) || ROMAN_HEADING.test(text) || chapterHeading(text) !== null;
 export const isSharedIntro = (text: string) => SHARED_INTRO.test(text);
 export const startsNewSection = (text: string) => isHeading(text) || SHARED_INTRO.test(text);

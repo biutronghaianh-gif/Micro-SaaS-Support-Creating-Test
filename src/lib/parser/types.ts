@@ -79,6 +79,8 @@ export interface ParseOptions {
 
 export interface ParseResult {
   exam: ParsedExam;
+  // Chương của từng câu trong exam.questions. Để riêng vì JSON chuẩn của đề không có trường này.
+  chapters: (string | null)[];
   passages: SharedPassage[];
   unassigned: UnassignedText[];
 }

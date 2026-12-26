@@ -1,4 +1,5 @@
 import type { ParsedQuestion } from "@/lib/parser";
+import type { PlanCell } from "@/lib/pick";
 import type { CodedVariant, ExamSnapshot } from "@/lib/shuffle";
 
 export interface DraftOption {
@@ -14,6 +15,7 @@ export interface DraftQuestion {
   options: DraftOption[];
   shuffleOptions: boolean;
   difficulty: ParsedQuestion["difficulty"];
+  chapter: string | null;
   explanation: string | null;
   // Điều bộ đọc đề chưa chắc chắn. Giáo viên bấm "Đã xem" thì thành null.
   warning: string | null;
@@ -27,12 +29,22 @@ export interface DraftGroup {
   passage: string;
 }
 
+// Các câu đã rút từ ngân hàng. Cùng ngân hàng, plan và seed thì rút lại được đúng các câu này.
+export interface QuestionPick {
+  version: number;
+  seed: string;
+  plan: PlanCell[];
+  ids: string[];
+}
+
 export interface ExamDraft {
   title: string;
   school: string;
   durationMinutes: number;
   questions: DraftQuestion[];
   groups: DraftGroup[];
+  // Khác null thì questions là cả ngân hàng, chỉ các câu trong pick.ids được đem trộn.
+  pick: QuestionPick | null;
   // Cảnh báo chung cho cả đề, không thuộc câu nào.
   notes: string[];
   // Phần chữ không nằm trong câu nào, nên cũng không được in ra.

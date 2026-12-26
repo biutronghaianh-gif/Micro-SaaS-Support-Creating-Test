@@ -1,6 +1,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/auth/client";
 import { toSnapshot } from "./draft";
+import { getImage, imageIds, putImages, type StoredImage } from "./images";
 import type { Batch, ExamDraft } from "./types";
 
 export interface ExamSummary {
@@ -26,12 +27,56 @@ function check(error: PostgrestError | null) {
   if (error) throw new Error(error.message);
 }
 
+const IMAGE_BUCKET = "exam-images";
+const PARALLEL = 4;
+
+async function eachImage(content: unknown, work: (id: string) => Promise<void>) {
+  const ids = imageIds(JSON.stringify(content));
+  const next = async () => {
+    for (let id = ids.pop(); id !== undefined; id = ids.pop()) await work(id);
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, next));
+}
+
+// Đường dẫn của những hình chắc chắn đã có trên tài khoản, để lần lưu sau không gửi lại.
+const uploaded = new Set<string>();
+
+async function uploadImages(ownerId: string, content: unknown) {
+  await eachImage(content, async (id) => {
+    const path = `${ownerId}/${id}`;
+    const blob = uploaded.has(path) ? null : await getImage(id);
+    if (!blob) return;
+    const { error } = await supabase.storage.from(IMAGE_BUCKET).upload(path, blob, { contentType: blob.type });
+    // Id là mã băm của hình, nên trùng tên nghĩa là đúng hình đó đã được gửi trước đây.
+    if (error && !("statusCode" in error && error.statusCode === "409")) throw error;
+    uploaded.add(path);
+  });
+}
+
+// Hình không tải được thì để trống, trong đề sẽ có dòng báo ở chỗ đó.
+async function downloadImages(ownerId: string, content: unknown) {
+  const images: StoredImage[] = [];
+  await eachImage(content, async (id) => {
+    const path = `${ownerId}/${id}`;
+    if (await getImage(id)) return;
+    const { data } = await supabase.storage.from(IMAGE_BUCKET).download(path);
+    if (!data) return;
+    images.push({ id, blob: data });
+    uploaded.add(path);
+  });
+  await putImages(images);
+}
+
 // Trả về mốc thời gian cần đưa lại ở lần lưu sau.
 export async function saveExam(
+  ownerId: string,
   id: string,
   { updatedAt, draft, batch }: { updatedAt: string | null; draft: ExamDraft; batch: Batch | null },
 ): Promise<string> {
-  const { groups } = toSnapshot(draft);
+  // Gửi hình trước, để đề đã lưu không bao giờ thiếu hình.
+  await uploadImages(ownerId, { draft, batch });
+  // Xét trên cả ngân hàng, không chỉ những câu đang được rút.
+  const { groups } = toSnapshot({ ...draft, pick: null });
   const { data, error } = await supabase.rpc("save_exam", {
     p_id: id,
     p_expected: updatedAt,
@@ -48,9 +93,10 @@ export async function saveExam(
   return data;
 }
 
-export async function loadExam(id: string): Promise<SavedExam | null> {
+export async function loadExam(ownerId: string, id: string): Promise<SavedExam | null> {
   const { data, error } = await supabase.rpc("load_exam", { p_id: id });
   check(error);
+  if (data) await downloadImages(ownerId, data);
   return data;
 }
 

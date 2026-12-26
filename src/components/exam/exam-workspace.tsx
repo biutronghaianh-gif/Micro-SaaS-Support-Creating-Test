@@ -6,9 +6,10 @@ import { MyExamsDialog } from "@/components/account/my-exams-dialog";
 import { AppHeader } from "@/components/layout/app-header";
 import { Dialog } from "@/components/ui/dialog";
 import { Toast, type ToastMessage } from "@/components/ui/toast";
-import { useAuth } from "@/hooks/use-auth";
+import { type Account, useAuth } from "@/hooks/use-auth";
 import { type Step, useWorkspace } from "@/hooks/use-workspace";
 import { ExamConflictError, loadExam, saveExam } from "@/lib/exam/cloud";
+import { chosenQuestions } from "@/lib/exam/draft";
 import type { ExamDraft } from "@/lib/exam/types";
 import { AiDialog } from "./ai-dialog";
 import { ReviewStep } from "./review-step";
@@ -17,7 +18,7 @@ import { UploadStep } from "./upload-step";
 
 interface LoginRequest {
   reason: string;
-  then?: () => void;
+  then?: (account: Account) => void;
 }
 
 export function ExamWorkspace() {
@@ -48,8 +49,8 @@ export function ExamWorkspace() {
     });
   };
 
-  const requireLogin = (reason: string, then: () => void) => {
-    if (account) then();
+  const requireLogin = (reason: string, then: (account: Account) => void) => {
+    if (account) then(account);
     else setLogin({ reason, then });
   };
 
@@ -57,21 +58,21 @@ export function ExamWorkspace() {
   useEffect(() => {
     if (!account || !login) return;
     setLogin(null);
-    login.then?.();
+    login.then?.(account);
   }, [account, login]);
 
   useEffect(() => {
     if (failed) setToast({ text: "Chưa đăng nhập được. Link có thể đã hết hạn hoặc mở ở trình duyệt khác." });
   }, [failed]);
 
-  const save = async (target: { examId: string; updatedAt: string | null }) => {
+  const save = async (ownerId: string, target: { examId: string; updatedAt: string | null }) => {
     const { draft, batch } = state;
     if (!draft || saving) return;
     const from = state.saved.examId;
     setSaving(true);
     setConflict(false);
     try {
-      const updatedAt = await saveExam(target.examId, { updatedAt: target.updatedAt, draft, batch });
+      const updatedAt = await saveExam(ownerId, target.examId, { updatedAt: target.updatedAt, draft, batch });
       dispatch({ type: "saved", from, examId: target.examId, updatedAt, draft, batch });
       setToast({ text: "Đã lưu đề vào tài khoản." });
     } catch (error) {
@@ -83,7 +84,8 @@ export function ExamWorkspace() {
   };
 
   const openSaved = async (examId: string) => {
-    const exam = await loadExam(examId).catch(() => null);
+    if (!account) return false;
+    const exam = await loadExam(account.id, examId).catch(() => null);
     if (!exam) return false;
     const previous = state;
     dispatch({ type: "open", examId, exam });
@@ -103,13 +105,13 @@ export function ExamWorkspace() {
     <div className="flex min-h-screen flex-col">
       <AppHeader
         step={state.step}
-        questionCount={draft?.questions.length ?? null}
+        questionCount={draft && chosenQuestions(draft).length}
         onStep={go}
         onOpenAi={() => setAiOpen(true)}
         account={account}
         onOpenAccount={() => (account ? setExamsOpen(true) : setLogin({ reason: "Để lưu đề và mở lại trên máy khác" }))}
         saveState={!draft || state.step === 1 ? null : saving ? "saving" : state.saved.dirty ? "unsaved" : "saved"}
-        onSave={() => requireLogin("Cần đăng nhập để lưu đề vào tài khoản.", () => void save(state.saved))}
+        onSave={() => requireLogin("Cần đăng nhập để lưu đề vào tài khoản.", (owner) => void save(owner.id, state.saved))}
       />
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 print:max-w-none print:p-0">
         {!loaded ? null : state.step === 1 || !draft ? (
@@ -150,7 +152,7 @@ export function ExamWorkspace() {
           </p>
           <button
             type="button"
-            onClick={() => void save({ examId: crypto.randomUUID(), updatedAt: null })}
+            onClick={() => account && void save(account.id, { examId: crypto.randomUUID(), updatedAt: null })}
             className="btn btn-primary mt-4 h-11 w-full text-sm"
           >
             Lưu thành đề mới

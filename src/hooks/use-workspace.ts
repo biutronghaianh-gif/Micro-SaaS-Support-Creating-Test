@@ -3,9 +3,9 @@
 import { useEffect, useReducer, useState } from "react";
 import { createBatch, DEFAULT_CONFIG, randomSeed } from "@/lib/exam/batch";
 import type { SavedExam } from "@/lib/exam/cloud";
-import { blankQuestion, problemsOf, toSnapshot } from "@/lib/exam/draft";
+import { blankQuestion, chosenQuestions, problemsOf, toSnapshot } from "@/lib/exam/draft";
 import { cleanImages } from "@/lib/exam/images";
-import type { Batch, DraftQuestion, ExamDraft, ShuffleConfig } from "@/lib/exam/types";
+import type { Batch, DraftQuestion, ExamDraft, QuestionPick, ShuffleConfig } from "@/lib/exam/types";
 import { ShuffleError } from "@/lib/shuffle";
 
 export type Step = 1 | 2 | 3;
@@ -40,6 +40,7 @@ export type Action =
   | { type: "question"; id: string; update: (question: DraftQuestion) => DraftQuestion }
   | { type: "questions"; questions: DraftQuestion[] }
   | { type: "draft"; update: (draft: ExamDraft) => ExamDraft }
+  | { type: "pick"; pick: QuestionPick | null }
   | { type: "add" }
   | { type: "remove"; id: string }
   | { type: "insert"; question: DraftQuestion; index: number }
@@ -66,8 +67,10 @@ function shuffle(state: Workspace, config: ShuffleConfig, snapshot: Batch["snaps
   }
 }
 
-const isReady = (draft: ExamDraft) =>
-  draft.questions.length > 0 && draft.questions.every((q) => problemsOf(q).length === 0);
+function isReady(draft: ExamDraft): boolean {
+  const questions = chosenQuestions(draft);
+  return questions.length > 0 && questions.every((q) => problemsOf(q).length === 0);
+}
 
 function withQuestions(
   state: Workspace,
@@ -113,7 +116,7 @@ function update(state: Workspace, action: Action): Workspace {
       return {
         ...state,
         step: 2,
-        draft: withGroups(draft),
+        draft: withDefaults(draft),
         config: batch?.config ?? { ...state.config, seed: randomSeed() },
         batch,
         shuffleError: null,
@@ -138,6 +141,9 @@ function update(state: Workspace, action: Action): Workspace {
       return withQuestions(state, () => action.questions);
     case "draft":
       return state.draft ? { ...state, draft: action.update(state.draft) } : state;
+    case "pick":
+      if (!state.draft) return state;
+      return { ...state, draft: { ...state.draft, pick: action.pick }, batch: null, shuffleError: null };
     case "add":
       return withQuestions(state, (all) => [...all, blankQuestion(all)]);
     case "remove":
@@ -152,7 +158,7 @@ function update(state: Workspace, action: Action): Workspace {
       const config = { ...state.config, ...action.patch };
       if (!state.batch && !(state.draft && isReady(state.draft))) return { ...state, config };
       // Đổi cấu hình thì trộn lại từ bản chụp cũ. Câu vừa sửa chỉ được dùng khi bấm trộn lại.
-      const snapshot = state.batch?.snapshot ?? toSnapshot(state.draft ?? { questions: [], groups: [] });
+      const snapshot = state.batch?.snapshot ?? toSnapshot(state.draft ?? { questions: [], groups: [], pick: null });
       return shuffle(state, config, snapshot);
     }
     case "reshuffle":
@@ -165,11 +171,12 @@ const STORAGE_KEY = "tron-de/workspace";
 // Tăng lên khi đổi cấu trúc Workspace, để không đọc nhầm dữ liệu cũ.
 const STORAGE_VERSION = 1;
 
-// Đề lưu trước khi có đoạn dùng chung thì chưa có groups và groupId.
-const withGroups = (draft: ExamDraft): ExamDraft => ({
+// Đề lưu bằng bản cũ thì chưa có đoạn dùng chung, chương và phần rút câu.
+const withDefaults = (draft: ExamDraft): ExamDraft => ({
   ...draft,
   groups: draft.groups ?? [],
-  questions: draft.questions.map((q) => ({ ...q, groupId: q.groupId ?? null })),
+  pick: draft.pick ?? null,
+  questions: draft.questions.map((q) => ({ ...q, groupId: q.groupId ?? null, chapter: q.chapter ?? null })),
 });
 
 function readSaved(): Workspace | null {
@@ -178,7 +185,7 @@ function readSaved(): Workspace | null {
     if (saved?.version !== STORAGE_VERSION) return null;
     return {
       ...saved.workspace,
-      draft: saved.workspace.draft && withGroups(saved.workspace.draft),
+      draft: saved.workspace.draft && withDefaults(saved.workspace.draft),
       // Đề lưu trước khi có tài khoản thì chưa có saved.
       saved: saved.workspace.saved ?? newSaved(),
     };
