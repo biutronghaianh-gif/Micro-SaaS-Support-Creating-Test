@@ -1,7 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { strFromU8, unzipSync } from "fflate";
 import { type BankColumns, bankColumns, bankRow } from "./bank-table";
-import { type Char, isVividColor, starHighlighted } from "./marks";
+import { type Char, isVividColor, markedText } from "./marks";
 import { createNumbering } from "./numbering";
 import { attribute, child, children, elements, parseXml } from "./xml";
 import type { FileText } from "./types";
@@ -31,9 +31,19 @@ function isHighlighted(run: Element | undefined): boolean {
   return isVividColor(fill);
 }
 
+function isUnderlined(run: Element | undefined): boolean {
+  const value = attribute(child(run, "w:u"), "w:val");
+  return value !== null && value !== "none";
+}
+
+function scriptOf(run: Element | undefined): Char["script"] {
+  const value = attribute(child(run, "w:vertAlign"), "w:val");
+  return value === "superscript" ? "sup" : value === "subscript" ? "sub" : null;
+}
+
 function readInline(parent: Element, out: Char[]): void {
-  const push = (text: string, marked = false) => {
-    for (const c of text) out.push({ text: c, marked });
+  const push = (text: string, style: Omit<Char, "text"> = { marked: false }) => {
+    for (const c of text) out.push({ ...style, text: c });
   };
   for (const node of elements(parent)) {
     switch (node.nodeName) {
@@ -41,11 +51,13 @@ function readInline(parent: Element, out: Char[]): void {
         const properties = child(node, "w:rPr");
         if (isOn(child(properties, "w:vanish"))) break;
         const marked = isHighlighted(properties);
+        const underline = isUnderlined(properties);
+        const style = { marked, underline, script: scriptOf(properties) };
         for (const part of elements(node)) {
-          if (part.nodeName === "w:t") push(part.textContent ?? "", marked);
-          else if (part.nodeName === "w:tab") push(" ");
+          if (part.nodeName === "w:t") push(part.textContent ?? "", style);
+          else if (part.nodeName === "w:tab") push(underline ? "   " : " ", { marked: false, underline });
           else if (part.nodeName === "w:br" || part.nodeName === "w:cr") push("\n");
-          else if (part.nodeName === "w:noBreakHyphen") push("-", marked);
+          else if (part.nodeName === "w:noBreakHyphen") push("-", style);
           else if (/^(?:w:drawing|w:pict|mc:AlternateContent)$/.test(part.nodeName)) {
             out.push({ text: IMAGE, marked });
           } else if (part.nodeName === "w:object") out.push({ text: FORMULA, marked });
@@ -161,7 +173,7 @@ export function readDocx(bytes: Uint8Array): FileText {
   if (!body) throw new DocxError("File Word bị hỏng, không đọc được nội dung.");
 
   const label = createNumbering(xml("word/numbering.xml"), xml("word/styles.xml"));
-  const text = starHighlighted(readBody(body, { label, bank: null, lastNumber: 0 })).join("\n");
+  const text = markedText(readBody(body, { label, bank: null, lastNumber: 0 })).join("\n");
 
   const warnings: string[] = [];
   const count = (placeholder: string) => text.split(placeholder).length - 1;

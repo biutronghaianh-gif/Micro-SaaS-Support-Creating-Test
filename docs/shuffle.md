@@ -26,7 +26,7 @@ Lưu `snapshot`, `settings` và `ALGO_VERSION` vào `shuffle_batches`; lưu `cod
 ## Giới hạn
 
 - Chỉ trộn câu một lựa chọn (`single_choice`).
-- Không sửa chữ trong đề. Lời giải viết "chọn B", nội dung câu viết "xem câu 3", hoặc đoạn văn điền từ có đánh số chỗ trống sẽ lệch sau khi trộn. Với những câu này hãy tắt trộn, hoặc viết lời giải không nhắc chữ cái.
+- Không sửa chữ trong đề. Lời giải viết "chọn B", hoặc nội dung câu viết "xem câu 3" sẽ lệch sau khi trộn. Với những câu này hãy tắt trộn, hoặc viết lời giải không nhắc chữ cái.
 
 ## Đổi thuật toán
 

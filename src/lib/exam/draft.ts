@@ -1,6 +1,7 @@
 import type { AnswerSource, ParseResult } from "@/lib/parser";
 import type { ExamSnapshot } from "@/lib/shuffle";
-import type { DraftQuestion, ExamDraft } from "./types";
+import { findRanges, isCloze, renumberPassage } from "@/lib/passage";
+import type { DraftGroup, DraftQuestion, ExamDraft } from "./types";
 
 export const MAX_OPTIONS = 8;
 const DEFAULT_DURATION = 45;
@@ -21,13 +22,23 @@ function dropWarnings(warning: string | null, pattern: RegExp): string | null {
 // Cảnh báo về từng câu đã hiện ngay ở câu đó.
 const ABOUT_QUESTIONS = /^(?:Câu \d|Tất cả \d+ câu)/u;
 
-export function draftFromParsed({ exam, unassigned }: ParseResult, fallbackTitle = ""): ExamDraft {
+export function draftFromParsed({ exam, passages, unassigned }: ParseResult, fallbackTitle = ""): ExamDraft {
+  const groupAt = (index: number) => {
+    const at = passages.findIndex((p) => p.from <= index && index <= p.to);
+    return at < 0 ? null : `g${at + 1}`;
+  };
   return {
     title: exam.exam_meta.title ?? fallbackTitle,
     school: "",
     durationMinutes: exam.exam_meta.duration_minutes ?? DEFAULT_DURATION,
     notes: exam.exam_meta.detected_warnings.filter((w) => !ABOUT_QUESTIONS.test(w)),
-    unassigned: unassigned.map((u) => u.text),
+    // Chữ "HẾT" và đường kẻ thì mẫu in đã có.
+    unassigned: unassigned.map((u) => u.text).filter((text) => !/^(?:[-–—=_*.\s]|hết|the end)*$/iu.test(text)),
+    groups: passages.map((p, i) => {
+      const numbered = p.numbers.map((number, k) => ({ number, content: exam.questions[p.from + k]!.content }));
+      const numbers = new Map(p.numbers.map((number, k) => [number, p.from + k + 1]));
+      return { id: `g${i + 1}`, passage: renumberPassage(p.text, numbers, isCloze(p.text, numbered)) };
+    }),
     questions: exam.questions.map((q, i) => ({
       id: `q${i + 1}`,
       content: q.content,
@@ -40,6 +51,7 @@ export function draftFromParsed({ exam, unassigned }: ParseResult, fallbackTitle
       difficulty: q.difficulty,
       explanation: q.explanation,
       warning: dropWarnings(q.warning, RECHECKED),
+      groupId: groupAt(i),
     })),
   };
 }
@@ -47,7 +59,8 @@ export function draftFromParsed({ exam, unassigned }: ParseResult, fallbackTitle
 // Lỗi khiến câu chưa thể đem trộn.
 export function problemsOf(question: DraftQuestion): string[] {
   const problems: string[] = [];
-  if (question.content.trim() === "") problems.push("Chưa có nội dung câu hỏi");
+  // Câu phát âm hay điền từ thường chỉ có đáp án, phần hỏi nằm ở lời dẫn chung.
+  if (question.content.trim() === "" && question.groupId === null) problems.push("Chưa có nội dung câu hỏi");
   if (question.options.length < 2) problems.push("Cần ít nhất 2 đáp án");
   if (question.options.some((o) => o.content.trim() === "")) problems.push("Có đáp án bị trống");
   if (question.options.length > 0 && question.options.filter((o) => o.isCorrect).length !== 1) {
@@ -79,6 +92,7 @@ export function blankQuestion(questions: readonly DraftQuestion[]): DraftQuestio
     difficulty: null,
     explanation: null,
     warning: null,
+    groupId: null,
   };
 }
 
@@ -112,12 +126,53 @@ export function applyAnswerKey(
   return { questions: updated, applied, skipped: skipped.sort((a, b) => a - b) };
 }
 
-export function toSnapshot(questions: readonly DraftQuestion[]): ExamSnapshot {
+const numberOf = (id: string) => Number(id.slice(1));
+
+// Đặt đoạn dùng chung cho câu from đến to, tính theo số đang hiện trên màn hình.
+// id là null thì tạo đoạn mới.
+export function setGroup(
+  draft: ExamDraft,
+  { id, passage, from, to }: { id: string | null; passage: string; from: number; to: number },
+): ExamDraft {
+  const groupId = id ?? `g${Math.max(0, ...draft.groups.map((g) => numberOf(g.id))) + 1}`;
+  const group: DraftGroup = { id: groupId, passage };
+  const questions = draft.questions.map((q, i) => {
+    if (i + 1 >= from && i + 1 <= to) return { ...q, groupId };
+    return q.groupId === groupId ? { ...q, groupId: null } : q;
+  });
+  const others = draft.groups.filter((g) => g.id !== groupId);
+  // Đoạn bị lấy hết câu thì trả về phần chữ chưa dùng, để không mất nội dung.
+  const isUsed = (g: DraftGroup) => questions.some((q) => q.groupId === g.id);
   return {
-    groups: [],
+    ...draft,
+    questions,
+    groups: [...others.filter(isUsed), group],
+    unassigned: [...draft.unassigned, ...others.filter((g) => !isUsed(g)).map((g) => g.passage)],
+  };
+}
+
+export function removeGroup(draft: ExamDraft, id: string): ExamDraft {
+  const removed = draft.groups.filter((g) => g.id === id).map((g) => g.passage);
+  return {
+    ...draft,
+    questions: draft.questions.map((q) => (q.groupId === id ? { ...q, groupId: null } : q)),
+    groups: draft.groups.filter((g) => g.id !== id),
+    unassigned: [...draft.unassigned, ...removed],
+  };
+}
+
+export function toSnapshot({ questions, groups }: Pick<ExamDraft, "questions" | "groups">): ExamSnapshot {
+  return {
+    groups: groups.flatMap(({ id, passage }) => {
+      const members = questions.filter((q) => q.groupId === id);
+      if (members.length === 0) return [];
+      // Bài điền từ phải giữ thứ tự câu theo thứ tự chỗ trống.
+      const cloze = isCloze(passage, members.map((q) => ({ number: numberOf(q.id), content: q.content })));
+      return [{ id, passage: passage.trim(), shuffleQuestions: !cloze }];
+    }),
     questions: questions.map((q, i) => ({
       id: q.id,
-      groupId: null,
+      groupId: q.groupId,
       orderIndex: i,
       content: q.content.trim(),
       questionType: "single_choice",
@@ -125,4 +180,17 @@ export function toSnapshot(questions: readonly DraftQuestion[]): ExamSnapshot {
       options: q.options.map((o, position) => ({ position, ...o, content: o.content.trim() })),
     })),
   };
+}
+
+// Đoạn dùng chung với số câu đổi theo thứ tự in của một mã đề.
+export function printedPassage(snapshot: ExamSnapshot, groupId: string, order: readonly string[]): string {
+  const passage = snapshot.groups.find((g) => g.id === groupId)?.passage ?? "";
+  const members = snapshot.questions.filter((q) => q.groupId === groupId);
+  const numbers = new Map(members.map((q) => [numberOf(q.id), order.indexOf(q.id) + 1]));
+  const cloze = isCloze(passage, members.map((q) => ({ number: numberOf(q.id), content: q.content })));
+  const printed = renumberPassage(passage, numbers, cloze);
+  if (members.length < 2 || findRanges(passage).length > 0) return printed;
+  // Sau khi trộn, câu ngay sau nhóm có thể không dùng đoạn này, nên phải ghi rõ.
+  const at = [...numbers.values()];
+  return `(Câu ${Math.min(...at)}–${Math.max(...at)}) ${printed}`;
 }

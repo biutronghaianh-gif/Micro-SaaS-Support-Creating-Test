@@ -105,7 +105,7 @@ export function UploadStep({ draft, onLoad, onContinue }: UploadStepProps) {
         </div>
         <h2 className="text-lg font-bold sm:text-xl">Kéo thả file đề vào đây để bắt đầu</h2>
         <p className="text-muted mx-auto mt-1.5 max-w-md text-sm">
-          Word (.docx), PDF có chữ hoặc .txt, tối đa {MAX_FILE_MB}MB. Chưa đọc được bản scan và ảnh chụp.
+          Word (.docx), PDF có chữ hoặc .txt, tối đa {MAX_FILE_MB}MB. Đề có gạch chân, số mũ nên dùng Word. Chưa đọc được bản scan và ảnh chụp.
         </p>
         <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
           <button
@@ -174,7 +174,7 @@ export function UploadStep({ draft, onLoad, onContinue }: UploadStepProps) {
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <p className="text-muted text-xs">
               Đánh dấu * trước đáp án đúng, hoặc thêm bảng <code className="bg-brand-50">1.B 2.A 3.D</code> ở cuối.
-              Màu tô sẽ mất khi dán, đề tô màu thì nên tải file.
+              Màu tô, gạch chân và số mũ sẽ mất khi dán, đề có các phần này nên tải file Word.
             </p>
             <button type="submit" disabled={text.trim() === ""} className="btn btn-primary h-10 px-5 text-sm">
               Đọc đề

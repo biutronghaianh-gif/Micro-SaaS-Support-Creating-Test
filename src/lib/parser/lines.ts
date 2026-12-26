@@ -1,3 +1,4 @@
+import { plainText } from "@/lib/rich-text";
 import type { ParsedQuestion } from "./types";
 
 export interface Line {
@@ -33,10 +34,10 @@ export function toLines(input: string): Line[] {
 export function joinLines(texts: readonly string[]): string {
   return texts
     .filter((t) => t !== "")
-    .reduce((all, t) => (all === "" ? t : all + (/^(?![a-h][.)])[\p{Ll},;.?!)]/u.test(t) ? " " : "\n") + t), "");
+    .reduce((all, t) => (all === "" ? t : all + (/^(?![a-h][.)])[\p{Ll},;.?!)]/u.test(plainText(t)) ? " " : "\n") + t), "");
 }
 
-const LABELLED = /^(?:câu|question)\s*(\d{1,3})\s*((?:\([^)]*\)|\[[^\]]*\])(?=\s*\S|$))?\s*([.:)]|$)?\s*(.*)$/iu;
+const LABELLED = /^(?:câu|question)\s*(\d{1,3})\s*((?:\([^)]*\)|\[(?!u\]|su[bp]\])[^\]]*\])(?=\s*\S|$))?\s*([.:)]|$)?\s*(.*)$/iu;
 const BARE = /^(\d{1,3})[.)](?!\d)\s*(.+)$/u;
 
 export interface QuestionStart {
@@ -180,6 +181,9 @@ const TABLE_HEADING = /^(?:bảng\s+)?(?:đáp án|answer key|answers|key)(?:\s+
 const PAIR = "(?:câu ?)?(\\d{1,3}) ?[.:)–-]? ?([A-H])(?![\\p{L}\\p{N}])[ ,;|.]*";
 const TABLE_ROW = new RegExp(`^(?:${PAIR})+$`, "iu");
 
+// Một hàng của bảng "1.B 2.A 3.D".
+export const isAnswerRow = (text: string) => TABLE_ROW.test(text.replace(TABLE_HEADING, ""));
+
 export interface AnswerTable {
   entries: { number: number; letter: string }[];
   rest: Line[];
@@ -254,4 +258,5 @@ const ROMAN_HEADING = /^[IVX]+\s?[.):–-]\s*\p{Lu}/u;
 
 export const isEnd = (text: string) => /^[-–—=_*. ]*(?:hết|the end)[-–—=_*. ]*$/iu.test(text);
 export const isHeading = (text: string) => HEADING.test(text) || ROMAN_HEADING.test(text);
+export const isSharedIntro = (text: string) => SHARED_INTRO.test(text);
 export const startsNewSection = (text: string) => isHeading(text) || SHARED_INTRO.test(text);

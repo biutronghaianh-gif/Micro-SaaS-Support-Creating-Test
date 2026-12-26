@@ -8,7 +8,9 @@ import {
   draftFromParsed,
   needsReview,
   problemsOf,
+  removeGroup,
   setCorrect,
+  setGroup,
   toSnapshot,
 } from "@/lib/exam/draft";
 import { SAMPLES } from "@/lib/exam/samples";
@@ -79,7 +81,7 @@ describe("applyAnswerKey", () => {
 describe("createBatch", () => {
   it("bảng đáp án khớp với nội dung được in của từng mã", () => {
     const draft = informatics();
-    const batch = createBatch(toSnapshot(draft.questions), config);
+    const batch = createBatch(toSnapshot(draft), config);
     expect(batch.variants.map((v) => v.code)).toEqual(["101", "102", "103", "104"]);
     for (const variant of batch.variants) {
       printedQuestions(batch, variant.code).forEach((printed, i) => {
@@ -91,9 +93,9 @@ describe("createBatch", () => {
   });
 
   it("tắt giữ cố định thì đáp án đã ghim được đảo", () => {
-    const { questions } = informatics();
+    const draft = informatics();
     const lastOptions = (keepFixed: boolean) => {
-      const batch = createBatch(toSnapshot(questions), { ...config, keepFixed, count: 8 });
+      const batch = createBatch(toSnapshot(draft), { ...config, keepFixed, count: 8 });
       return batch.variants.map(
         (v) => printedQuestions(batch, v.code).find((q) => q.id === "q3")!.options[3],
       );
@@ -103,10 +105,69 @@ describe("createBatch", () => {
   });
 
   it("xuất bảng đáp án có cột cho từng mã", () => {
-    const batch = createBatch(toSnapshot(informatics().questions), config);
+    const batch = createBatch(toSnapshot(informatics()), config);
     const lines = toCsv(answerMatrix(batch.variants)).split("\r\n");
     expect(lines[0]).toBe("\uFEFFCâu,101,102,103,104");
     expect(lines).toHaveLength(6);
+  });
+});
+
+describe("đoạn dùng chung", () => {
+  const options = "\n*A. a\nB. b\nC. c\nD. d";
+  const items = (from: number, to: number, content = (n: number) => `Hỏi ${n}`) =>
+    Array.from({ length: to - from + 1 }, (_, i) => `Câu ${from + i}: ${content(from + i)}${options}`).join("\n");
+  const READING = "Read the following passage and answer questions 3 to 5.\nHa Noi is old.";
+  const CLOZE = "Read the passage and mark A, B, C or D for the blanks from 6 to 8.\nI (6) ___ up, (7) ___ out and (8) ___ in (1999).";
+  const text = `${items(1, 2)}\n${READING}\n${items(3, 5)}\n${CLOZE}\n${items(6, 8, () => "")}\n${items(9, 10)}`;
+
+  it("đi cùng các câu của mình, số câu trong đoạn đổi theo từng mã", () => {
+    const draft = read(text);
+    expect(draft.questions.map((q) => q.groupId)).toEqual([null, null, "g1", "g1", "g1", "g2", "g2", "g2", null, null]);
+    expect(draft.questions.some(needsReview)).toBe(false);
+    const batch = createBatch(toSnapshot(draft), { ...config, count: 8 });
+    for (const { code } of batch.variants) {
+      const printed = printedQuestions(batch, code);
+      const reading = printed.findIndex((q) => q.passage?.includes("Ha Noi"));
+      const cloze = printed.findIndex((q) => q.passage?.includes("blanks"));
+      expect(printed.filter((q) => q.passage !== null)).toHaveLength(2);
+      expect(printed.slice(reading, reading + 3).map((q) => q.id).sort()).toEqual(["q3", "q4", "q5"]);
+      expect(printed[reading]!.passage).toContain(`questions ${reading + 1} to ${reading + 3}.`);
+      expect(printed.slice(cloze, cloze + 3).map((q) => q.id)).toEqual(["q6", "q7", "q8"]);
+      const n = cloze + 1;
+      expect(printed[cloze]!.passage).toContain(`from ${n} to ${n + 2}.`);
+      expect(printed[cloze]!.passage).toContain(`I (${n}) ___ up, (${n + 1}) ___ out and (${n + 2}) ___ in (1999)`);
+    }
+  });
+
+  it("đề đánh số lại từ 1 ở phần sau vẫn ra đúng số câu", () => {
+    const part2 = `PHẦN II\nRead the text and answer questions 1 to 2.\n${items(1, 2)}`;
+    const draft = read(`${items(1, 3)}\n${part2}`);
+    expect(draft.groups[0]!.passage).toContain("questions 4 to 5");
+  });
+
+  it("đoạn văn đánh số ý (1), (2) không bị coi là bài điền từ", () => {
+    const draft = read(`Read the text and answer questions 1 to 2.\n(1) One. (2) Two.\n${items(1, 2)}\n${items(3, 6)}`);
+    const batch = createBatch(toSnapshot(draft), config);
+    expect(batch.snapshot.groups[0]!.shuffleQuestions).toBe(true);
+    for (const { code } of batch.variants) {
+      expect(printedQuestions(batch, code).find((q) => q.passage)!.passage).toContain("(1) One. (2) Two.");
+    }
+  });
+
+  it("đoạn không ghi khoảng câu thì mẫu in ghi thêm", () => {
+    const draft = read(`Read the text.\nHa Noi is old.\n${items(1, 2)}`);
+    const batch = createBatch(toSnapshot(draft), config);
+    expect(printedQuestions(batch, "101")[0]!.passage).toBe("(Câu 1–2) Read the text.\nHa Noi is old.");
+  });
+
+  it("đổi câu dùng đoạn, bỏ đoạn mà không mất chữ", () => {
+    const draft = read(text);
+    const moved = setGroup(draft, { id: null, passage: "Mới", from: 3, to: 5 });
+    expect(moved.groups.map((g) => g.id)).toEqual(["g2", "g3"]);
+    expect(moved.unassigned.at(-1)).toContain("Ha Noi");
+    const removed = removeGroup(moved, "g3");
+    expect(removed.questions[2]!.groupId).toBeNull();
+    expect(removed.unassigned.at(-1)).toBe("Mới");
   });
 });
 

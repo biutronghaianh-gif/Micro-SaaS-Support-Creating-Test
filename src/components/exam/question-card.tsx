@@ -2,9 +2,11 @@
 
 import { Lock, LockOpen, Plus, Trash2, X } from "lucide-react";
 import { type Dispatch, memo } from "react";
+import { RichText } from "@/components/ui/rich-text";
 import type { Action } from "@/hooks/use-workspace";
 import { letterOf, MAX_OPTIONS, problemsOf, setCorrect } from "@/lib/exam/draft";
 import type { DraftOption, DraftQuestion } from "@/lib/exam/types";
+import { hasFormat } from "@/lib/rich-text";
 
 export const DIFFICULTIES = {
   nhan_biet: "Nhận biết",
@@ -34,6 +36,7 @@ export const QuestionCard = memo(function QuestionCard({
     update((q) => ({ ...q, options: q.options.map((o, i) => (i === index ? { ...o, ...patch } : o)) }));
 
   const problems = problemsOf(question);
+  const formatted = hasFormat(question.content) || options.some((o) => hasFormat(o.content));
   const flagged = problems.length > 0 || question.warning !== null;
 
   return (
@@ -181,10 +184,26 @@ export const QuestionCard = memo(function QuestionCard({
         )}
       </div>
 
+      {formatted && (
+        <div className="border-line mt-3 border-t pt-3 text-sm">
+          <p className="text-muted mb-1 text-xs font-semibold">Khi in ra</p>
+          <p className="break-words whitespace-pre-line">
+            <RichText text={question.content} />
+          </p>
+          <p className="flex flex-wrap gap-x-5">
+            {options.map((option, i) => (
+              <span key={i} className="min-w-0 break-words">
+                <strong>{letterOf(i)}.</strong> <RichText text={option.content} />
+              </span>
+            ))}
+          </p>
+        </div>
+      )}
+
       {question.explanation && (
         <details className="mt-3 text-sm">
           <summary className="text-brand-800 text-xs font-semibold">Lời giải</summary>
-          <p className="text-muted mt-1.5 whitespace-pre-line">{question.explanation}</p>
+          <p className="text-muted mt-1.5 whitespace-pre-line"><RichText text={question.explanation} /></p>
         </details>
       )}
     </article>

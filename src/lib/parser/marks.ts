@@ -1,8 +1,19 @@
-import { inlineOptionsAt, optionLabel, questionStart, splitOptions } from "./lines";
+import {
+  answerLine,
+  explanationStart,
+  inlineOptionsAt,
+  isAnswerRow,
+  optionLabel,
+  questionStart,
+  splitOptions,
+  startsNewSection,
+} from "./lines";
 
 export interface Char {
   text: string;
   marked: boolean;
+  underline?: boolean;
+  script?: "sup" | "sub" | null;
 }
 
 // Màu tô thật sự, dạng "ffff00". Nền trắng hoặc xám thường đi theo chữ chép từ web
@@ -13,13 +24,30 @@ export function isVividColor(hex: string): boolean {
   return Math.max(...rgb) - Math.min(...rgb) >= 60;
 }
 
-// Gộp khoảng trắng để vị trí trong chuỗi khớp với cách parseExam đọc từng dòng.
-function collapse(line: readonly Char[]): Char[] {
+// Khoảng trắng dài có gạch chân là chỗ trống để điền.
+const MIN_BLANK = 3;
+
+function fillBlanks(line: readonly Char[]): Char[] {
+  const isSpace = (c: Char | undefined) => c !== undefined && c.underline === true && /^\s$/u.test(c.text);
   const result: Char[] = [];
-  for (const c of line) {
+  for (let i = 0; i < line.length; ) {
+    let end = i;
+    while (isSpace(line[end])) end++;
+    if (end - i >= MIN_BLANK) {
+      result.push(...[..." ______ "].map((text) => ({ text, marked: false })));
+      i = end;
+    } else result.push(line[i++]!);
+  }
+  return result;
+}
+
+// Gộp khoảng trắng để vị trí trong chuỗi khớp với cách parseExam đọc từng dòng.
+function collapse(input: readonly Char[]): Char[] {
+  const result: Char[] = [];
+  for (const c of fillBlanks(input)) {
     if (/^\s$/u.test(c.text)) {
-      if (result.length > 0 && result.at(-1)!.text !== " ") result.push({ text: " ", marked: false });
-    } else for (const text of c.text) result.push({ text, marked: c.marked });
+      if (result.length > 0 && result.at(-1)!.text !== " ") result.push({ ...c, text: " ", marked: false });
+    } else for (const text of c.text) result.push({ ...c, text });
   }
   if (result.at(-1)?.text === " ") result.pop();
   return result;
@@ -36,37 +64,93 @@ function isMarkedOption(label: readonly Char[], content: readonly Char[]): boole
   );
 }
 
-// Thêm dấu * trước các đáp án được tô màu, để parseExam đọc như đề gõ tay.
-export function starHighlighted(input: readonly (readonly Char[])[]): string[] {
+interface Insertion {
+  at: number;
+  text: string;
+}
+
+// Các phần nội dung của một dòng, không gồm "Câu 1:", "A." hay "Lời giải:".
+function contentRanges(text: string, options: readonly { labelAt: number; from: number; to: number }[]) {
+  if (options.length > 0 && optionLabel(text) !== null) return options;
+  const content = questionStart(text)?.content ?? explanationStart(text) ?? text;
+  return [{ from: text.length - content.length, to: options[0]?.labelAt ?? text.length }, ...options];
+}
+
+// Ghi gạch chân, số mũ và chỉ số dưới thành thẻ [u], [sup], [sub].
+function formatTags(units: readonly Char[], from: number, to: number, plainLine: boolean): Insertion[] {
+  while (from < to && units[from]!.text === " ") from++;
+  while (to > from && units[to - 1]!.text === " ") to--;
+  const part = units.slice(from, to);
+  // Gạch chân cả đáp án thường là cách đánh dấu đáp án đúng, in ra sẽ lộ đáp án.
+  // Gạch chân cả dòng thì chỉ là trang trí.
+  const underlined = !plainLine && !part.every((c) => c.underline || c.text === " ");
+  const styles = part.map((c) => ({ u: underlined && c.underline === true, script: c.script ?? null }));
+  // Không để khoảng trắng ở hai đầu phần có định dạng.
+  part.forEach((c, i) => {
+    if (c.text !== " ") return;
+    const [before, after] = [styles[i - 1]!, styles[i + 1]!];
+    styles[i] = { u: styles[i]!.u && before.u && after.u, script: before.script === after.script ? styles[i]!.script : null };
+  });
+
+  const result: Insertion[] = [];
+  let current: (typeof styles)[number] = { u: false, script: null };
+  const change = (at: number, next: typeof current) => {
+    let text = "";
+    if (current.script && (current.script !== next.script || current.u !== next.u)) text += `[/${current.script}]`;
+    if (current.u && !next.u) text += "[/u]";
+    if (!current.u && next.u) text += "[u]";
+    if (next.script && (current.script !== next.script || current.u !== next.u)) text += `[${next.script}]`;
+    if (text !== "") result.push({ at, text });
+    current = next;
+  };
+  styles.forEach((style, i) => change(from + i, style));
+  change(to, { u: false, script: null });
+  return result;
+}
+
+// Thêm dấu * trước các đáp án được tô màu và thẻ định dạng, để parseExam đọc như đề gõ tay.
+export function markedText(input: readonly (readonly Char[])[]): string[] {
   const lines = input.map(collapse);
   // Theo đơn vị UTF-16, để khớp với vị trí mà biểu thức chính quy trả về.
   const units = lines.map((line) =>
-    line.flatMap((c) => c.text.split("").map((text) => ({ text, marked: c.marked }))),
+    line.flatMap((c) => c.text.split("").map((text) => ({ ...c, text }))),
   );
   const texts = units.map((line) => line.map((c) => c.text).join(""));
 
   return texts.map((text, i) => {
-    const from = optionLabel(text) !== null ? 0 : inlineOptionsAt(text);
-    if (from === null || !units[i]!.some((c) => c.marked)) return text;
+    const line = units[i]!;
+    if (!line.some((c) => c.marked || c.underline || c.script)) return text;
 
-    const later = new Set<string>();
-    for (const next of texts.slice(i + 1, i + 40)) {
-      const label = optionLabel(next);
-      if (label === "A" || questionStart(next)) break;
-      if (label !== null) later.add(label);
+    const insertions: Insertion[] = [];
+    const options: { labelAt: number; from: number; to: number }[] = [];
+    const optionsAt = optionLabel(text) !== null ? 0 : inlineOptionsAt(text);
+    if (optionsAt !== null) {
+      const later = new Set<string>();
+      for (const next of texts.slice(i + 1, i + 40)) {
+        const label = optionLabel(next);
+        if (label === "A" || questionStart(next)) break;
+        if (label !== null) later.add(label);
+      }
+      const parts = splitOptions(text.slice(optionsAt), later);
+      parts.forEach(({ start, contentStart, starred }, p) => {
+        const labelAt = optionsAt + start;
+        const from = optionsAt + contentStart;
+        const to = optionsAt + (parts[p + 1]?.start ?? text.length - optionsAt);
+        options.push({ labelAt, from, to });
+        if (!starred && isMarkedOption(line.slice(labelAt, from), line.slice(from, to))) {
+          insertions.push({ at: labelAt, text: "*" });
+        }
+      });
     }
-    const parts = splitOptions(text.slice(from), later);
-    let result = text;
-    // Chèn từ cuối lên để các vị trí phía trước không bị lệch.
-    for (let p = parts.length - 1; p >= 0; p--) {
-      const { start, contentStart, starred } = parts[p]!;
-      const end = parts[p + 1]?.start ?? text.length - from;
-      const label = units[i]!.slice(from + start, from + contentStart);
-      const content = units[i]!.slice(from + contentStart, from + end);
-      if (!starred && isMarkedOption(label, content)) {
-        result = `${result.slice(0, from + start)}*${result.slice(from + start)}`;
+    if (!isAnswerRow(text) && answerLine(text) === null) {
+      const plainLine = startsNewSection(text);
+      for (const { from, to } of contentRanges(text, options)) {
+        insertions.push(...formatTags(line, from, to, plainLine));
       }
     }
-    return result;
+    // Chèn từ cuối lên để các vị trí phía trước không bị lệch.
+    return insertions
+      .sort((a, b) => b.at - a.at)
+      .reduce((all, { at, text: added }) => all.slice(0, at) + added + all.slice(at), text);
   });
 }

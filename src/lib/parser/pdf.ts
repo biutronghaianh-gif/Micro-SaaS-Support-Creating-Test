@@ -1,4 +1,4 @@
-import { type Char, isVividColor, starHighlighted } from "./marks";
+import { type Char, isVividColor, markedText } from "./marks";
 import type { FileText } from "./types";
 
 export class PdfError extends Error {
@@ -192,7 +192,7 @@ export async function readPdf(bytes: Uint8Array): Promise<FileText> {
       warnings.push(`Trang ${emptyPages.join(", ")} không có chữ, có thể là ảnh scan nên chưa đọc được`);
     }
     if (hasImage) warnings.push("File có hình chưa đọc được, kiểm tra lại các câu dùng hình");
-    return { text: starHighlighted(lines).join("\n"), warnings };
+    return { text: markedText(lines).join("\n"), warnings };
   } finally {
     await task.destroy();
   }

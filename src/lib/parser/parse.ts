@@ -1,3 +1,5 @@
+import { findRanges } from "@/lib/passage";
+import { plainText } from "@/lib/rich-text";
 import { isFixedOption } from "./fixed";
 import {
   answerLine,
@@ -8,6 +10,7 @@ import {
   isEnd,
   isHeading,
   isManyCodesRow,
+  isSharedIntro,
   joinLines,
   type Line,
   optionLabel,
@@ -19,7 +22,7 @@ import {
   takeTags,
   toLines,
 } from "./lines";
-import type { ParsedQuestion, ParseOptions, ParseResult, UnassignedText } from "./types";
+import type { ParsedQuestion, ParseOptions, ParseResult, SharedPassage, UnassignedText } from "./types";
 
 interface Block {
   number: number;
@@ -269,7 +272,7 @@ function buildQuestion(raw: RawQuestion, index: number, tableAnswers: ReadonlySe
       label: String.fromCharCode(65 + i),
       content: o.content,
       is_correct: o === correct,
-      is_fixed: raw.fixedLetters.includes(o.label) || isFixedOption(o.content),
+      is_fixed: raw.fixedLetters.includes(o.label) || isFixedOption(plainText(o.content)),
     })),
     shuffle_options: raw.shuffleOptions,
     warning: null,
@@ -283,16 +286,41 @@ const TITLE = /^((?:bộ đề|ngân hàng (?:đề|câu hỏi)).*|(?:đề|bài
 // Đầu đề hai cột dán từ Word: "SỞ GD&ĐT ... ĐỀ THI THỬ ..."
 const TITLE_IN_LINE = /\s((?:ĐỀ|BÀI) (?:THI|KIỂM TRA|ÔN|LUYỆN|KHẢO SÁT|THAM KHẢO|MINH HỌA).*)/u;
 
+// Phần học sinh điền và mã đề đã có sẵn trong mẫu in.
+const NAME_BOX = /^(?:họ (?:và |, ?)?tên|họ tên|lớp|sbd|số báo danh|mã đề)(?: (?:thí sinh|học sinh|thi))?\s*[.:…_]/iu;
+
 function readMeta(preamble: readonly Line[]) {
-  const texts = preamble.map((l) => l.text);
-  const find = (pattern: RegExp) => texts.map((t) => pattern.exec(t)?.[1]).find(Boolean);
+  const texts = preamble.map((l) => plainText(l.text));
+  // Những dòng đã được đọc, để không báo là chữ không thuộc câu nào.
+  const used = new Set(preamble.filter((_, i) => NAME_BOX.test(texts[i]!)));
+  const find = (pattern: RegExp) => {
+    const i = texts.findIndex((t) => pattern.exec(t)?.[1]);
+    if (i < 0) return undefined;
+    used.add(preamble[i]!);
+    return pattern.exec(texts[i]!)![1];
+  };
   const duration = Number(find(DURATION) ?? 0);
-  return {
+  const meta = {
     title: find(TITLE) ?? find(TITLE_IN_LINE) ?? null,
     subject: find(SUBJECT)?.trim() ?? null,
     duration_minutes: duration > 0 ? duration : null,
   };
+  return { meta, used };
 }
+
+// Tách lời dẫn và đoạn văn dùng chung ra khỏi phần chữ đứng trước một câu.
+function splitPassage(lines: readonly Line[]): { before: Line[]; passage: Line[]; after: Line[] } {
+  const at = lines.findIndex(
+    (l) => !isHeading(l.text) && (isSharedIntro(l.text) || findRanges(l.text).length > 0),
+  );
+  if (at < 0) return { before: [...lines], passage: [], after: [] };
+  let end = lines.length;
+  while (isHeading(lines[end - 1]!.text)) end--;
+  return { before: lines.slice(0, at), passage: lines.slice(at, end), after: lines.slice(end) };
+}
+
+// Lời dẫn dài có thể bị ngắt thành vài dòng, còn số câu ở sâu trong đoạn văn thì không tính.
+const INTRO_LINES = 3;
 
 const quote = (text: string) => (text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text);
 
@@ -345,9 +373,39 @@ export function readAnswers(input: string): AnswerSource {
 export function parseExam(input: string, options: ParseOptions = {}): ParseResult {
   const { entries, rest } = takeAnswerTable(toLines(input));
   const { preamble, blocks } = splitBlocks(rest);
+  const raws = blocks.map(readBlock);
   const separate = options.answers === undefined ? null : readAnswers(options.answers);
   const warnings: string[] = [...(options.warnings ?? []), ...(separate?.warnings ?? [])];
   const unassigned: UnassignedText[] = [];
+
+  const passages: SharedPassage[] = [];
+
+  // Tìm đoạn dùng chung đứng ngay trước câu blocks[next]. Trả về phần chữ còn lại.
+  const takePassage = (lines: readonly Line[], next: number): Line[] => {
+    const { before, passage, after } = splitPassage(lines);
+    const first = blocks[next];
+    if (passage.length === 0 || !first) return [...lines];
+    const intro = passage.slice(0, INTRO_LINES).map((l) => l.text).join(" ");
+    const range = findRanges(intro).find((r) => r.from <= first.number && first.number <= r.to);
+    let to = next;
+    while (
+      to + 1 < blocks.length &&
+      (range
+        ? blocks[to + 1]!.number === blocks[to]!.number + 1 && blocks[to + 1]!.number <= range.to
+        : raws[to]!.leftover.length === 0)
+    ) {
+      to++;
+    }
+    const covered = blocks.slice(next, to + 1);
+    const text = joinLines(passage.map((l) => l.text));
+    passages.push({ line: passage[0]!.number, text, from: next, to, numbers: covered.map((b) => b.number) });
+    if (!range) {
+      warnings.push(
+        `Dòng ${passage[0]!.number}: đề không ghi rõ phần "${quote(plainText(passage[0]!.text))}" dùng cho câu nào, tạm in kèm câu ${first.number} đến ${covered.at(-1)!.number}. Hãy kiểm tra lại`,
+      );
+    }
+    return [...before, ...after];
+  };
 
   const setAside = (lines: readonly Line[], where: string, shouldWarn: (l: Line) => boolean) => {
     // Sau chữ "Hết" chỉ còn phần ký tên.
@@ -360,15 +418,17 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
     }
   };
 
+  // Phần đầu đề chỉ gồm các dòng trước lời dẫn, để không lấy nhầm tên đề trong đoạn văn.
+  const header = takePassage(preamble, 0);
+  const { meta, used } = readMeta(header);
   setAside(
-    preamble,
+    header.filter((l) => !used.has(l)),
     "trước câu đầu tiên",
     (l) =>
       (l.text.length > LONG_PREAMBLE_LINE && !/^(?:ghi chú|lưu ý)/iu.test(l.text)) || (startsNewSection(l.text) && !isHeading(l.text)),
   );
   if (blocks.length === 0) warnings.push('Không tìm thấy câu hỏi nào. Mỗi câu cần bắt đầu bằng "Câu 1:" hoặc "1."');
 
-  const raws = blocks.map(readBlock);
   const byNumber = new Map<number, RawQuestion[]>();
   blocks.forEach((b, i) => byNumber.set(b.number, [...(byNumber.get(b.number) ?? []), raws[i]!]));
   const isRepeated = (n: number) => (byNumber.get(n)?.length ?? 0) > 1;
@@ -410,7 +470,7 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
     if (block.number !== previous + 1 && block.number !== 1 && i > 0) {
       warnings.push(`Số câu nhảy từ ${previous} sang ${block.number}, kiểm tra xem có thiếu câu không`);
     }
-    setAside(raw.leftover, `sau câu ${block.number}`, (l) => !isHeading(l.text));
+    setAside(takePassage(raw.leftover, i + 1), `sau câu ${block.number}`, (l) => !isHeading(l.text));
 
     if (found.length > 0) {
       const text = found.join("; ");
@@ -426,7 +486,8 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
   }
 
   return {
-    exam: { exam_meta: { ...readMeta(preamble), detected_warnings: warnings }, questions },
+    exam: { exam_meta: { ...meta, detected_warnings: warnings }, questions },
+    passages,
     unassigned,
   };
 }

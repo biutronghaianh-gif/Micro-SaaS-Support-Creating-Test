@@ -17,6 +17,14 @@ export interface DraftQuestion {
   explanation: string | null;
   // Điều bộ đọc đề chưa chắc chắn. Giáo viên bấm "Đã xem" thì thành null.
   warning: string | null;
+  groupId: string | null;
+}
+
+// Lời dẫn hoặc đoạn văn in một lần, ngay trước các câu dùng nó.
+// Số câu nhắc trong đoạn là số trong id của câu ("q3" là 3), không đổi khi thêm hay xóa câu.
+export interface DraftGroup {
+  id: string;
+  passage: string;
 }
 
 export interface ExamDraft {
@@ -24,6 +32,7 @@ export interface ExamDraft {
   school: string;
   durationMinutes: number;
   questions: DraftQuestion[];
+  groups: DraftGroup[];
   // Cảnh báo chung cho cả đề, không thuộc câu nào.
   notes: string[];
   // Phần chữ không nằm trong câu nào, nên cũng không được in ra.

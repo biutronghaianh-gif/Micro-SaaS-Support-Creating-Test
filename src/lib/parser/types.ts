@@ -30,7 +30,17 @@ export interface ParsedOption {
   is_fixed: boolean;
 }
 
-// Phần chữ không thuộc câu nào: tiêu đề, lời dẫn, đoạn văn dùng chung.
+// Lời dẫn và đoạn văn dùng chung cho các câu questions[from] đến questions[to].
+export interface SharedPassage {
+  line: number;
+  text: string;
+  from: number;
+  to: number;
+  // Số của các câu đó như ghi trong đề, vì đoạn văn nhắc tới câu theo số này.
+  numbers: number[];
+}
+
+// Phần chữ không thuộc câu nào: tên trường, đề mục, đoạn văn không rõ dùng cho câu nào.
 export interface UnassignedText {
   line: number;
   text: string;
@@ -52,5 +62,6 @@ export interface ParseOptions {
 
 export interface ParseResult {
   exam: ParsedExam;
+  passages: SharedPassage[];
   unassigned: UnassignedText[];
 }

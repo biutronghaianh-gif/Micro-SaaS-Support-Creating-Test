@@ -11,7 +11,8 @@ parseExam(exam.text, { answers: key.text, warnings: [...exam.warnings, ...key.wa
 Với đề dán thì gọi thẳng `parseExam(text)`. Kết quả gồm:
 
 - `exam`: đề theo JSON chuẩn (`exam_meta`, `questions`), giống output của bộ đọc bằng AI sau này. Tên đề, môn và thời gian là `null` khi không tìm thấy.
-- `unassigned`: phần chữ không thuộc câu nào (tiêu đề, lời dẫn, đoạn văn dùng chung), kèm số dòng.
+- `passages`: lời dẫn và đoạn văn dùng chung, kèm các câu dùng nó.
+- `unassigned`: phần chữ còn lại không thuộc câu nào (tên trường, đề mục), kèm số dòng. Dòng đã đọc thành tên đề, môn, thời gian và ô họ tên không nằm ở đây.
 
 `parseExam` không ném lỗi. `readDocx` và `readPdf` ném `DocxError`, `PdfError` với thông báo tiếng Việt khi không mở được file. Chỗ nào không chắc thì ghi vào `question.warning` và `exam_meta.detected_warnings`.
 
@@ -37,6 +38,21 @@ Lời giải: Chủ ngữ số ít nên dùng "goes".
 - Word: đọc được `Câu 1:`, `A.` do Word đánh số tự động, đáp án nằm trong bảng, và cách tô màu của Google Docs.
 - PDF: đọc được đề hai cột, phần tô màu xuất từ Word và phần tô bằng công cụ highlight của trình đọc PDF.
 - Khi chạy `readPdf` trong trình duyệt phải đặt `GlobalWorkerOptions.workerSrc` của `pdfjs-dist` trước. Ở server thì không cần.
+
+## Gạch chân, số mũ, chỉ số dưới (chỉ file Word)
+
+Được ghi ngay trong nội dung: `pl[u]ay[/u]ed`, `2[sup]10[/sup]`, `H[sub]2[/sub]O`. Giáo viên có thể gõ các thẻ này khi sửa câu. Code đọc thẻ nằm ở `src/lib/rich-text.ts`.
+
+- Gạch chân cả một đáp án thì bỏ, vì đó thường là cách đánh dấu đáp án đúng và in ra sẽ lộ đáp án.
+- Khoảng trắng dài có gạch chân được đổi thành `______`.
+
+## Đoạn dùng chung
+
+Phần chữ giữa hai câu được coi là đoạn dùng chung khi có dòng mở đầu bằng "Read the...", "Mark the letter...", "Đọc đoạn..." hoặc có ghi khoảng câu ("questions 3 to 5", "từ câu 3 đến câu 5").
+
+- Có ghi khoảng câu thì gắn đúng các câu đó.
+- Không ghi thì gắn tới trước phần chữ kế tiếp, kèm cảnh báo để giáo viên kiểm tra.
+- Khi in, số câu trong khoảng và số ở chỗ trống `(3) ____` được đổi theo thứ tự của từng mã đề. Code nằm ở `src/lib/passage.ts`.
 
 ## Ngân hàng câu hỏi dạng bảng (chỉ file Word)
 
@@ -79,4 +95,4 @@ Khi các nguồn mâu thuẫn (dấu `*` ở A nhưng ghi `Đáp án: B`), câu 
 - Ngân hàng dạng bảng xuất ra PDF chưa đọc được, và sẽ báo không tìm thấy câu hỏi.
 - PDF có phông chữ lỗi có thể ra sai dấu tiếng Việt. Nếu có bản Word thì nên dùng bản Word.
 - Chỉ đọc câu một lựa chọn. Câu đúng/sai và tự luận có cảnh báo.
-- Đoạn văn dùng chung nằm trong `unassigned`, chưa tự gắn vào nhóm câu.
+- Gạch chân, số mũ, chỉ số dưới chỉ đọc được từ file Word. PDF và chữ dán bị mất các phần này mà không có cảnh báo.

@@ -1,5 +1,8 @@
+import { Fragment } from "react";
+import { RichText } from "@/components/ui/rich-text";
 import { letterOf } from "@/lib/exam/draft";
 import type { PrintedQuestion } from "@/lib/exam/batch";
+import { plainText } from "@/lib/rich-text";
 
 export interface SheetHeader {
   school: string;
@@ -9,7 +12,7 @@ export interface SheetHeader {
 
 // Đáp án ngắn thì xếp nhiều cột cho đỡ tốn giấy.
 function columns(options: readonly string[]): string {
-  const longest = Math.max(...options.map((o) => (o.includes("\n") ? Infinity : o.length)));
+  const longest = Math.max(...options.map((o) => (o.includes("\n") ? Infinity : plainText(o).length)));
   if (longest <= 16) return "grid-cols-2 sm:grid-cols-4 print:grid-cols-4";
   if (longest <= 40) return "sm:grid-cols-2 print:grid-cols-2";
   return "";
@@ -55,19 +58,26 @@ export function ExamSheet({ header, code, questions }: ExamSheetProps) {
 
       <ol className="space-y-4 print:space-y-3">
         {questions.map((q, i) => (
-          <li key={q.id} className="break-inside-avoid">
-            <p className="font-medium break-words whitespace-pre-line">
-              <strong>Câu {i + 1}:</strong> {q.content}
-            </p>
-            <div className={`mt-1.5 grid gap-x-6 gap-y-1 pl-1 ${columns(q.options)}`}>
-              {q.options.map((option, k) => (
-                <div key={k} className="flex min-w-0 items-start gap-1.5">
-                  <strong>{letterOf(k)}.</strong>
-                  <span className="min-w-0 break-words whitespace-pre-line">{option}</span>
-                </div>
-              ))}
-            </div>
-          </li>
+          <Fragment key={q.id}>
+            {q.passage && (
+              <li className="break-words whitespace-pre-line print:break-after-avoid">
+                <RichText text={q.passage} />
+              </li>
+            )}
+            <li className="break-inside-avoid">
+              <p className="font-medium break-words whitespace-pre-line">
+                <strong>Câu {i + 1}:</strong> <RichText text={q.content} />
+              </p>
+              <div className={`mt-1.5 grid gap-x-6 gap-y-1 pl-1 ${columns(q.options)}`}>
+                {q.options.map((option, k) => (
+                  <div key={k} className="flex min-w-0 items-start gap-1.5">
+                    <strong>{letterOf(k)}.</strong>
+                    <span className="min-w-0 break-words whitespace-pre-line"><RichText text={option} /></span>
+                  </div>
+                ))}
+              </div>
+            </li>
+          </Fragment>
         ))}
       </ol>
       <p className="mt-8 text-center text-xs">——— HẾT ———</p>

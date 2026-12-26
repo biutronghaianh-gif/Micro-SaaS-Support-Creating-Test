@@ -24,6 +24,7 @@ export type Action =
   | { type: "dismissNotes" }
   | { type: "question"; id: string; update: (question: DraftQuestion) => DraftQuestion }
   | { type: "questions"; questions: DraftQuestion[] }
+  | { type: "draft"; update: (draft: ExamDraft) => ExamDraft }
   | { type: "add" }
   | { type: "remove"; id: string }
   | { type: "insert"; question: DraftQuestion; index: number }
@@ -67,7 +68,7 @@ export function reducer(state: Workspace, action: Action): Workspace {
       const next = { ...state, step: action.step };
       // Lần đầu mở bước 3 thì trộn luôn. Những lần sau giữ nguyên bộ mã đã có.
       if (action.step === 3 && !state.batch && isReady(state.draft!)) {
-        return shuffle(next, state.config, toSnapshot(state.draft!.questions));
+        return shuffle(next, state.config, toSnapshot(state.draft!));
       }
       return next;
     }
@@ -91,6 +92,8 @@ export function reducer(state: Workspace, action: Action): Workspace {
       );
     case "questions":
       return withQuestions(state, () => action.questions);
+    case "draft":
+      return state.draft ? { ...state, draft: action.update(state.draft) } : state;
     case "add":
       return withQuestions(state, (all) => [...all, blankQuestion(all)]);
     case "remove":
@@ -105,12 +108,12 @@ export function reducer(state: Workspace, action: Action): Workspace {
       const config = { ...state.config, ...action.patch };
       if (!state.batch && !(state.draft && isReady(state.draft))) return { ...state, config };
       // Đổi cấu hình thì trộn lại từ bản chụp cũ. Câu vừa sửa chỉ được dùng khi bấm trộn lại.
-      const snapshot = state.batch?.snapshot ?? toSnapshot(state.draft?.questions ?? []);
+      const snapshot = state.batch?.snapshot ?? toSnapshot(state.draft ?? { questions: [], groups: [] });
       return shuffle(state, config, snapshot);
     }
     case "reshuffle":
       if (!state.draft || !isReady(state.draft)) return state;
-      return shuffle(state, { ...state.config, seed: action.seed }, toSnapshot(state.draft.questions));
+      return shuffle(state, { ...state.config, seed: action.seed }, toSnapshot(state.draft));
   }
 }
 
@@ -118,10 +121,18 @@ const STORAGE_KEY = "tron-de/workspace";
 // Tăng lên khi đổi cấu trúc Workspace, để không đọc nhầm dữ liệu cũ.
 const STORAGE_VERSION = 1;
 
+// Đề lưu trước khi có đoạn dùng chung thì chưa có groups và groupId.
+const withGroups = (draft: ExamDraft): ExamDraft => ({
+  ...draft,
+  groups: draft.groups ?? [],
+  questions: draft.questions.map((q) => ({ ...q, groupId: q.groupId ?? null })),
+});
+
 function readSaved(): Workspace | null {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-    return saved?.version === STORAGE_VERSION ? saved.workspace : null;
+    if (saved?.version !== STORAGE_VERSION) return null;
+    return { ...saved.workspace, draft: saved.workspace.draft && withGroups(saved.workspace.draft) };
   } catch {
     return null;
   }
