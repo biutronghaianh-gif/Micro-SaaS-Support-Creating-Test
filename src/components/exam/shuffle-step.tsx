@@ -58,11 +58,14 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
     });
   };
 
-  const print = (what: "sheet" | "key" | "all") => {
+  const print = async (what: "sheet" | "key" | "all") => {
     flushSync(() => {
       if (what !== "all") setView(what);
       setPrintingAll(what === "all");
     });
+    // Hình vừa đưa vào trang phải hiện xong, nếu không bản in sẽ bị trống chỗ đó.
+    const pending = [...document.images].filter((image) => !image.complete);
+    if (pending.length > 0) await Promise.allSettled(pending.map((image) => image.decode()));
     // Trình duyệt lấy tên trang làm tên file PDF.
     const pageTitle = document.title;
     const name = { sheet: `mã ${code}`, key: "bảng đáp án", all: "tất cả mã đề" }[what];
@@ -211,13 +214,13 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
 
         {batch && (
           <div className="border-line grid gap-2 border-t pt-4">
-            <button type="button" onClick={() => print("all")} className="btn btn-outline h-10 text-xs">
+            <button type="button" onClick={() => void print("all")} className="btn btn-outline h-10 text-xs">
               <Printer className="text-brand-700 size-4" /> In / lưu PDF tất cả {codes.length} mã
             </button>
-            <button type="button" onClick={() => print("sheet")} className="btn btn-outline h-10 text-xs">
+            <button type="button" onClick={() => void print("sheet")} className="btn btn-outline h-10 text-xs">
               <Printer className="text-brand-700 size-4" /> In / lưu PDF mã {code}
             </button>
-            <button type="button" onClick={() => print("key")} className="btn btn-outline h-10 text-xs">
+            <button type="button" onClick={() => void print("key")} className="btn btn-outline h-10 text-xs">
               <Printer className="text-brand-700 size-4" /> In bảng đáp án
             </button>
             <button type="button" onClick={downloadCsv} className="btn btn-soft h-10 text-xs">

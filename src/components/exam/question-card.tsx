@@ -37,6 +37,7 @@ export const QuestionCard = memo(function QuestionCard({
 
   const problems = problemsOf(question);
   const formatted = hasFormat(question.content) || options.some((o) => hasFormat(o.content));
+  const hasMedia = [question.content, ...options.map((o) => o.content)].some((t) => /\[(?:math\]|hình:)/.test(t));
   const flagged = problems.length > 0 || question.warning !== null;
 
   return (
@@ -187,6 +188,11 @@ export const QuestionCard = memo(function QuestionCard({
       {formatted && (
         <div className="border-line mt-3 border-t pt-3 text-sm">
           <p className="text-muted mb-1 text-xs font-semibold">Khi in ra</p>
+          {hasMedia && (
+            <p className="text-muted mb-2 text-xs">
+              Phần [hình:…] và [math]…[/math] ở ô trên là mã của hình và công thức, hãy giữ nguyên khi sửa chữ.
+            </p>
+          )}
           <p className="break-words whitespace-pre-line">
             <RichText text={question.content} />
           </p>

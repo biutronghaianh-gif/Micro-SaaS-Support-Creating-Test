@@ -14,6 +14,8 @@ export interface Char {
   marked: boolean;
   underline?: boolean;
   script?: "sup" | "sub" | null;
+  // Thuộc thẻ hình hoặc công thức, không phải chữ của giáo viên.
+  object?: boolean;
 }
 
 // Màu tô thật sự, dạng "ffff00". Nền trắng hoặc xám thường đi theo chữ chép từ web
@@ -57,7 +59,7 @@ function collapse(input: readonly Char[]): Char[] {
 // Tô một từ khóa trong đáp án thì không tính.
 function isMarkedOption(label: readonly Char[], content: readonly Char[]): boolean {
   const letter = label.find((c) => /[A-H]/.test(c.text));
-  const visible = content.filter((c) => c.text !== " ");
+  const visible = content.filter((c) => c.text !== " " && (c.marked || !c.object));
   return (
     letter?.marked === true ||
     (visible.length > 0 && visible.filter((c) => c.marked).length * 2 >= visible.length)
@@ -83,7 +85,7 @@ function formatTags(units: readonly Char[], from: number, to: number, plainLine:
   const part = units.slice(from, to);
   // Gạch chân cả đáp án thường là cách đánh dấu đáp án đúng, in ra sẽ lộ đáp án.
   // Gạch chân cả dòng thì chỉ là trang trí.
-  const underlined = !plainLine && !part.every((c) => c.underline || c.text === " ");
+  const underlined = !plainLine && !part.every((c) => c.underline || c.object || c.text === " ");
   const styles = part.map((c) => ({ u: underlined && c.underline === true, script: c.script ?? null }));
   // Không để khoảng trắng ở hai đầu phần có định dạng.
   part.forEach((c, i) => {

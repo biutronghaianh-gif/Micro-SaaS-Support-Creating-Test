@@ -1,4 +1,4 @@
-import { plainText } from "@/lib/rich-text";
+import { IMAGE_TEXT, plainText } from "@/lib/rich-text";
 import type { ParsedQuestion } from "./types";
 
 export interface Line {
@@ -37,7 +37,7 @@ export function joinLines(texts: readonly string[]): string {
     .reduce((all, t) => (all === "" ? t : all + (/^(?![a-h][.)])[\p{Ll},;.?!)]/u.test(plainText(t)) ? " " : "\n") + t), "");
 }
 
-const LABELLED = /^(?:câu|question)\s*(\d{1,3})\s*((?:\([^)]*\)|\[(?!u\]|su[bp]\])[^\]]*\])(?=\s*\S|$))?\s*([.:)]|$)?\s*(.*)$/iu;
+const LABELLED = /^(?:câu|question)\s*(\d{1,3})\s*((?:\([^)]*\)|\[(?!u\]|su[bp]\]|math\]|hình[:\]])[^\]]*\])(?=\s*\S|$))?\s*([.:)]|$)?\s*(.*)$/iu;
 const BARE = /^(\d{1,3})[.)](?!\d)\s*(.+)$/u;
 
 export interface QuestionStart {
@@ -75,6 +75,9 @@ export function takeTags(text: string): Pick<ParsedQuestion, "content" | "diffic
     content = content.slice(tag[0].length);
   }
 }
+
+// Dòng chỉ có hình.
+export const isImageLine = (text: string) => text !== "" && plainText(text).replaceAll(IMAGE_TEXT, "").trim() === "";
 
 export interface OptionPart {
   label: string;

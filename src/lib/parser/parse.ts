@@ -9,6 +9,7 @@ import {
   inlineOptionsAt,
   isEnd,
   isHeading,
+  isImageLine,
   isManyCodesRow,
   isSharedIntro,
   joinLines,
@@ -102,6 +103,8 @@ interface RawQuestion {
   fixedLetters: string[];
   shuffleOptions: boolean;
   explanation: string;
+  // Hình nằm dưới đáp án cuối đã được đưa lên nội dung câu.
+  movedImage: boolean;
   leftover: Line[];
 }
 
@@ -162,6 +165,7 @@ function readBlock(input: Block): RawQuestion {
   }
 
   let answered = false;
+  let movedImage = false;
   const rest = body.slice(optionsAt);
   rest.forEach((line, i) => {
     const last = options.at(-1);
@@ -188,6 +192,20 @@ function readBlock(input: Block): RawQuestion {
     }
     const moreOptions =
       !answered && rest.slice(i + 1).some((l) => (optionLabel(l.text) ?? "") > (last?.label ?? ""));
+    // Hình dưới đáp án cuối thường là hình của cả câu, trừ khi các đáp án trước cũng có hình riêng ở dưới.
+    if (
+      isImageLine(line.text) &&
+      !answered &&
+      !moreOptions &&
+      leftover.length === 0 &&
+      options.length >= 2 &&
+      last!.texts.join("") !== "" &&
+      !options.slice(0, -1).some((o) => o.texts.some(isImageLine))
+    ) {
+      contentLines.push(line.text);
+      movedImage = true;
+      return;
+    }
     const continues =
       !answered &&
       leftover.length === 0 &&
@@ -220,12 +238,13 @@ function readBlock(input: Block): RawQuestion {
     fixedLetters: fixed.flatMap((f) => f.letters),
     shuffleOptions: !fixed.some((f) => f.wholeQuestion),
     explanation: joinLines(explanation),
+    movedImage,
     leftover,
   };
 }
 
 const NO_ANSWER = "chưa xác định được đáp án đúng";
-const FORMULA = /\$[^$]+\$|\\\(|\\\[|\\(?:frac|sqrt|int|sum|vec|lim)\b/;
+const FORMULA = /\[math\]|\$[^$]+\$|\\\(|\\\[|\\(?:frac|sqrt|int|sum|vec|lim)\b/;
 
 function buildQuestion(raw: RawQuestion, index: number, tableAnswers: ReadonlySet<string>) {
   const warnings: string[] = [];
@@ -241,6 +260,7 @@ function buildQuestion(raw: RawQuestion, index: number, tableAnswers: ReadonlySe
         : "có ít hơn 2 đáp án",
     );
   }
+  if (raw.movedImage) warnings.push("có hình nằm dưới đáp án cuối, đã đưa lên nội dung câu, hãy kiểm tra");
   if (options.some((o) => o.content === "")) warnings.push("có đáp án bị trống");
   if (typedLabels.some((label, i) => label !== String.fromCharCode(65 + i))) {
     warnings.push(`chữ cái đáp án không theo thứ tự (${typedLabels.join(", ")})`);
@@ -414,7 +434,7 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
     unassigned.push({ line: lines[0]!.number, text: lines.map((l) => l.text).join("\n") });
     const first = lines.slice(0, end < 0 ? undefined : end).find(shouldWarn);
     if (first) {
-      warnings.push(`Dòng ${first.number} (${where}) không thuộc câu nào: "${quote(first.text)}"`);
+      warnings.push(`Dòng ${first.number} (${where}) không thuộc câu nào: "${quote(plainText(first.text))}"`);
     }
   };
 
@@ -425,7 +445,7 @@ export function parseExam(input: string, options: ParseOptions = {}): ParseResul
     header.filter((l) => !used.has(l)),
     "trước câu đầu tiên",
     (l) =>
-      (l.text.length > LONG_PREAMBLE_LINE && !/^(?:ghi chú|lưu ý)/iu.test(l.text)) || (startsNewSection(l.text) && !isHeading(l.text)),
+      (plainText(l.text).length > LONG_PREAMBLE_LINE && !/^(?:ghi chú|lưu ý)/iu.test(l.text)) || (startsNewSection(l.text) && !isHeading(l.text)),
   );
   if (blocks.length === 0) warnings.push('Không tìm thấy câu hỏi nào. Mỗi câu cần bắt đầu bằng "Câu 1:" hoặc "1."');
 
