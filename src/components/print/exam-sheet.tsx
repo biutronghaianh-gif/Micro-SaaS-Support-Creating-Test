@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { RichText } from "@/components/ui/rich-text";
 import { letterOf } from "@/lib/exam/draft";
 import type { PrintedQuestion } from "@/lib/exam/batch";
-import { plainText } from "@/lib/rich-text";
+import { printedWidth } from "@/lib/rich-text";
 
 export interface SheetHeader {
   school: string;
@@ -12,7 +12,7 @@ export interface SheetHeader {
 
 // Đáp án ngắn thì xếp nhiều cột cho đỡ tốn giấy.
 function columns(options: readonly string[]): string {
-  const longest = Math.max(...options.map((o) => (o.includes("\n") ? Infinity : plainText(o).length)));
+  const longest = Math.max(...options.map(printedWidth));
   if (longest <= 16) return "grid-cols-2 sm:grid-cols-4 print:grid-cols-4";
   if (longest <= 40) return "sm:grid-cols-2 print:grid-cols-2";
   return "";

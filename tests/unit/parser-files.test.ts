@@ -54,7 +54,7 @@ describe("chi tiết file Word", () => {
     readDocx(
       zipSync({
         "word/document.xml": strToU8(
-          `<w:document xmlns:w="w" xmlns:m="m"><w:body>${body}</w:body></w:document>`,
+          `<w:document xmlns:w="w" xmlns:m="m" xmlns:o="o"><w:body>${body}</w:body></w:document>`,
         ),
       }),
     );
@@ -149,7 +149,7 @@ describe("chi tiết file Word", () => {
   });
 
   it("báo số hình và công thức chưa đọc được", () => {
-    const { text, warnings } = docx(p(run("Cho "), "<m:oMath/>", "<w:r><w:drawing/></w:r>"));
+    const { text, warnings } = docx(p(run("Cho "), '<w:r><w:object><o:OLEObject ProgID="Equation.3"/></w:object></w:r>', "<w:r><w:drawing/></w:r>"));
     expect(text).toBe("Cho [công thức][hình]");
     expect(warnings).toHaveLength(2);
   });

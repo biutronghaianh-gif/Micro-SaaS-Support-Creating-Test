@@ -1,4 +1,6 @@
 import type { FileText } from "@/lib/parser";
+import { putImages, type StoredImage } from "./images";
+import { prepareImage } from "./prepare-image";
 
 export const MAX_FILE_MB = 15;
 export const ACCEPTED_FILES = ".docx,.pdf,.txt";
@@ -17,6 +19,15 @@ function decodeText(bytes: Uint8Array): string {
   }
 }
 
+async function storeImages({ text, warnings, images = [] }: FileText): Promise<FileText> {
+  // Lần lượt từng hình, vì giải nén nhiều ảnh lớn cùng lúc rất tốn bộ nhớ.
+  const prepared: StoredImage[] = [];
+  for (const image of images) prepared.push(await prepareImage(image));
+  const isSaved = await putImages(prepared);
+  const lost = "Trình duyệt không cho lưu hình, hình sẽ mất khi đóng trang";
+  return { text, warnings: isSaved ? warnings : [...warnings, lost] };
+}
+
 // Đọc file ngay trong trình duyệt, không gửi lên máy chủ.
 export async function readFile(file: File): Promise<FileText> {
   const extension = /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase();
@@ -28,7 +39,7 @@ export async function readFile(file: File): Promise<FileText> {
   switch (extension) {
     case "docx":
     case "doc":
-      return (await import("@/lib/parser/docx")).readDocx(bytes);
+      return storeImages((await import("@/lib/parser/docx")).readDocx(bytes));
     case "pdf": {
       const { GlobalWorkerOptions } = await import("pdfjs-dist/legacy/build/pdf.mjs");
       GlobalWorkerOptions.workerSrc ||= new URL(

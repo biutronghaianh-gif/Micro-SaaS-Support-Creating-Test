@@ -46,6 +46,15 @@ Lời giải: Chủ ngữ số ít nên dùng "goes".
 - Gạch chân cả một đáp án thì bỏ, vì đó thường là cách đánh dấu đáp án đúng và in ra sẽ lộ đáp án.
 - Khoảng trắng dài có gạch chân được đổi thành `______`.
 
+## Hình và công thức (chỉ file Word)
+
+- **Công thức** thành LaTeX trong `[math]...[/math]`, hiển thị bằng KaTeX. Đọc được Equation của Word (`omml.ts`), MathType và Equation 3.0 (`mathtype.ts`). LaTeX không chứa khoảng trắng để không bị nhầm với chỗ tách đáp án.
+- **Hình** thành `[hình:id:rộngxcao]`, kích thước tính bằng px. Sửa hai số này để đổi cỡ hình khi in. Nhận PNG, JPEG, GIF, BMP, WebP, kể cả hình đã cắt, xoay hoặc lật trong Word.
+- `readDocx` trả dữ liệu hình trong `images`. `readFile` cắt, thu nhỏ rồi cất vào IndexedDB (`src/lib/exam/images.ts`). Id là mã băm của hình nên cùng một hình chỉ lưu một lần.
+- Khi mở trang, hình cũ hơn một ngày mà không khóa `localStorage` nào còn nhắc tới sẽ bị xóa.
+- Hình đặt tự do ở dòng đáp án A, và hình nằm dưới đáp án cuối, được đưa lên nội dung câu. Trường hợp sau có cảnh báo để giáo viên kiểm tra.
+- Công thức có phần chưa hiểu thì ghi `[công thức]` kèm cảnh báo, không đoán.
+
 ## Đoạn dùng chung
 
 Phần chữ giữa hai câu được coi là đoạn dùng chung khi có dòng mở đầu bằng "Read the...", "Mark the letter...", "Đọc đoạn..." hoặc có ghi khoảng câu ("questions 3 to 5", "từ câu 3 đến câu 5").
@@ -89,7 +98,8 @@ Khi các nguồn mâu thuẫn (dấu `*` ở A nhưng ghi `Đáp án: B`), câu 
 
 ## Giới hạn
 
-- Chưa đọc ảnh, PDF scan, file `.doc` cũ. Hình và công thức trong Word được thay bằng `[hình]`, `[công thức]` kèm cảnh báo.
+- Chưa đọc PDF scan, file `.doc` cũ. Hình và công thức trong PDF bị mất.
+- Trong Word, hình ghép từ Shape, biểu đồ và hình WMF/EMF chưa đọc được, được ghi là `[hình]` kèm cảnh báo.
 - Chưa nhận đáp án đánh dấu bằng gạch chân, tô đậm hay chữ màu.
 - Tô màu chỉ nhận được từ file. Chữ dán vào ô nhập không còn màu.
 - Ngân hàng dạng bảng xuất ra PDF chưa đọc được, và sẽ báo không tìm thấy câu hỏi.

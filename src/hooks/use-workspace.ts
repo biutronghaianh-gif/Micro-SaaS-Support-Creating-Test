@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useState } from "react";
 import { createBatch, DEFAULT_CONFIG, randomSeed } from "@/lib/exam/batch";
 import { blankQuestion, problemsOf, toSnapshot } from "@/lib/exam/draft";
+import { cleanImages } from "@/lib/exam/images";
 import type { Batch, DraftQuestion, ExamDraft, ShuffleConfig } from "@/lib/exam/types";
 import { ShuffleError } from "@/lib/shuffle";
 
@@ -158,6 +159,7 @@ export function useWorkspace() {
     const workspace = readSaved();
     if (workspace) dispatch({ type: "restore", workspace });
     setLoaded(true);
+    void cleanImages();
   }, []);
 
   useEffect(() => {
