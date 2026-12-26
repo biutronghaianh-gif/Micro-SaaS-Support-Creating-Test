@@ -39,8 +39,8 @@ export function ShuffleStep({ state, draft, dispatch, onStep, onToast }: Shuffle
   const blocked = draft.questions.filter((q) => problemsOf(q).length > 0).length;
   const canShuffle = blocked === 0 && draft.questions.length > 0;
   const edited = useMemo(
-    () => batch !== null && JSON.stringify(toSnapshot(draft.questions)) !== JSON.stringify(batch.snapshot),
-    [batch, draft.questions],
+    () => batch !== null && JSON.stringify(toSnapshot(draft)) !== JSON.stringify(batch.snapshot),
+    [batch, draft],
   );
   const matrix = useMemo(() => answerMatrix(batch?.variants ?? []), [batch]);
 

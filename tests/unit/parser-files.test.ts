@@ -79,6 +79,27 @@ describe("chi tiết file Word", () => {
     expect(docx(p(...runs)).text).toBe(expected);
   });
 
+  const U = '<w:u w:val="single"/>';
+  const SUP = '<w:vertAlign w:val="superscript"/>';
+  const SUB = '<w:vertAlign w:val="subscript"/>';
+  it.each([
+    ["gạch chân một phần", [run("A. pl"), run("ay", U), run("ed")], "A. pl[u]ay[/u]ed"],
+    ["số mũ, chỉ số dưới", [run("Câu 1: 2"), run("10", SUP), run(" và H"), run("2", SUB), run("O")], "Câu 1: 2[sup]10[/sup] và H[sub]2[/sub]O"],
+    ["gạch chân cả số mũ", [run("Câu 1: x"), run("a", U), run("2", U + SUP), run(" y")], "Câu 1: x[u]a[sup]2[/sup][/u] y"],
+    ["nhiều chữ, bỏ khoảng trắng hai đầu", [run("Câu 1: She"), run(" has been ", U), run("here")], "Câu 1: She [u]has been[/u] here"],
+    ["cả đáp án thì bỏ, tránh lộ đáp án", [run("A. go "), run("B. goes", U), run(" C. going")], "A. go B. goes C. going"],
+    ["chỉ nhãn câu", [run("Câu 1:", U), run(" She goes")], "Câu 1: She goes"],
+    ["dòng đáp án", [run("Đáp án: "), run("B", U)], "Đáp án: B"],
+    ["nhãn lời giải", [run("Lời giải", U), run(": vì 2"), run("3", SUP)], "Lời giải: vì 2[sup]3[/sup]"],
+    ["ô trong bảng đáp án", [run("1."), run("B", U), run(" 2.A")], "1.B 2.A"],
+    ["cùng với tô màu", [run("B. ", YELLOW), run("w"), run("a", U), run("tched")], "*B. w[u]a[/u]tched"],
+    ["nhiều đáp án một dòng", [run("A. h"), run("a", U), run("t   B. c"), run("a", U), run("ke")], "A. h[u]a[/u]t B. c[u]a[/u]ke"],
+    ["khoảng trắng gạch chân là chỗ trống", [run("Câu 1: She "), run("        ", U), run(" to school")], "Câu 1: She ______ to school"],
+    ["tắt gạch chân", [run("a"), run("b", '<w:u w:val="none"/>')], "ab"],
+  ])("định dạng: %s", (_, runs, expected) => {
+    expect(docx(p(...runs)).text).toBe(expected);
+  });
+
   const row = (...cells: string[]) =>
     `<w:tr>${cells.map((c) => `<w:tc>${c.split("\n").map((line) => p(run(line))).join("")}</w:tc>`).join("")}</w:tr>`;
   const table = (...rows: string[]) => `<w:tbl>${rows.join("")}</w:tbl>`;

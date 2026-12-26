@@ -1,12 +1,14 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, ListChecks, Plus } from "lucide-react";
-import { type Dispatch, useCallback, useEffect, useRef, useState } from "react";
+import { type Dispatch, Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { RichText } from "@/components/ui/rich-text";
 import type { ToastMessage } from "@/components/ui/toast";
 import type { Action, Step } from "@/hooks/use-workspace";
-import { type AppliedKey, needsReview, problemsOf } from "@/lib/exam/draft";
+import { type AppliedKey, needsReview, problemsOf, removeGroup, setGroup } from "@/lib/exam/draft";
 import type { DraftQuestion, ExamDraft } from "@/lib/exam/types";
 import { AnswerKeyDialog } from "./answer-key-dialog";
+import { PassageCard, PassageForm, type PassageValue } from "./passage-card";
 import { QuestionCard } from "./question-card";
 
 const hasFixed = (q: DraftQuestion) => q.options.some((o) => o.isFixed);
@@ -33,6 +35,7 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
     ids: null,
   });
   const [keyOpen, setKeyOpen] = useState(false);
+  const [attaching, setAttaching] = useState<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const scrollToNew = useRef(false);
 
@@ -69,6 +72,26 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
   const show = (id: FilterId) => {
     const { test } = FILTERS.find((f) => f.id === id)!;
     setFilter({ id, ids: id === "all" ? null : new Set(questions.filter(test).map((q) => q.id)) });
+  };
+
+  // Mỗi đoạn dùng chung hiện trên câu đầu tiên đang hiện của nhóm.
+  const passageOf = (id: string): PassageValue | null => {
+    const group = draft.groups.find((g) => g.id === id);
+    if (!group) return null;
+    return {
+      passage: group.passage,
+      from: questions.findIndex((q) => q.groupId === id) + 1,
+      to: questions.map((q) => q.groupId).lastIndexOf(id) + 1,
+    };
+  };
+
+  const attach = (index: number, value: PassageValue) => {
+    setAttaching(null);
+    dispatch({
+      type: "draft",
+      update: (d) =>
+        setGroup({ ...d, unassigned: d.unassigned.filter((_, i) => i !== index) }, { id: null, ...value }),
+    });
   };
 
   const unanswered = questions.filter((q) => q.options.length > 0 && !q.options.some((o) => o.isCorrect)).length;
@@ -174,20 +197,57 @@ export function ReviewStep({ draft, dispatch, onStep, onToast }: ReviewStepProps
             Phần chữ không thuộc câu nào ({draft.unassigned.length}) sẽ không được in
           </summary>
           <p className="text-muted mt-2 text-xs">
-            Nếu có đoạn văn dùng chung cho nhiều câu, hãy chép vào nội dung câu cần dùng.
+            Nếu là lời dẫn hoặc đoạn văn dùng chung, hãy bấm “In kèm câu hỏi” và chọn các câu cần dùng.
           </p>
           {draft.unassigned.map((text, i) => (
-            <p key={i} className="border-line bg-field mt-2 max-h-60 overflow-auto border p-3 whitespace-pre-line">
-              {text}
-            </p>
+            <div key={i} className="border-line bg-field mt-2 border p-3">
+              {attaching === i ? (
+                <PassageForm
+                  initial={{ passage: text, from: 1, to: 1 }}
+                  questionCount={questions.length}
+                  onCancel={() => setAttaching(null)}
+                  onSave={(value) => attach(i, value)}
+                />
+              ) : (
+                <>
+                  <p className="max-h-60 overflow-auto break-words whitespace-pre-line">
+                    <RichText text={text} />
+                  </p>
+                  {questions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAttaching(i)}
+                      className="btn btn-outline mt-2 h-8 px-2.5 text-xs"
+                    >
+                      In kèm câu hỏi
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           ))}
         </details>
       )}
 
       <div ref={list} className="space-y-3">
-        {visible.map(({ question, number }) => (
-          <QuestionCard key={question.id} question={question} number={number} dispatch={dispatch} onRemove={remove} />
-        ))}
+        {visible.map(({ question, number }, i) => {
+          const { groupId } = question;
+          const opensGroup = groupId !== null && visible[i - 1]?.question.groupId !== groupId;
+          const passage = opensGroup ? passageOf(groupId) : null;
+          return (
+            <Fragment key={question.id}>
+              {passage && (
+                <PassageCard
+                  value={passage}
+                  questionCount={questions.length}
+                  onSave={(value) => dispatch({ type: "draft", update: (d) => setGroup(d, { id: groupId, ...value }) })}
+                  onRemove={() => dispatch({ type: "draft", update: (d) => removeGroup(d, groupId!) })}
+                />
+              )}
+              <QuestionCard question={question} number={number} dispatch={dispatch} onRemove={remove} />
+            </Fragment>
+          );
+        })}
       </div>
       {visible.length === 0 && (
         <p className="panel text-muted p-8 text-center text-sm">

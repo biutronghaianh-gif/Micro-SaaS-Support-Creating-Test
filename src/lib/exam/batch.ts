@@ -1,4 +1,5 @@
 import { ALGO_VERSION, createVariants, type ExamSnapshot } from "@/lib/shuffle";
+import { printedPassage } from "./draft";
 import type { Batch, ShuffleConfig } from "./types";
 
 export const MAX_CODES = 24;
@@ -45,18 +46,25 @@ export interface PrintedQuestion {
   id: string;
   content: string;
   options: string[];
+  // Có ở câu đầu tiên của nhóm dùng chung đoạn văn.
+  passage: string | null;
 }
 
 // Nội dung của một mã đề theo đúng thứ tự in.
 export function printedQuestions(batch: Batch, code: string): PrintedQuestion[] {
   const variant = batch.variants.find((v) => v.code === code);
   const byId = new Map(batch.snapshot.questions.map((q) => [q.id, q]));
-  return (variant?.layout ?? []).map(({ questionId, options }) => {
+  const layout = variant?.layout ?? [];
+  const order = layout.map((l) => l.questionId);
+  return layout.map(({ questionId, options }, i) => {
     const question = byId.get(questionId)!;
+    const { groupId } = question;
+    const opensGroup = groupId !== null && byId.get(order[i - 1] ?? "")?.groupId !== groupId;
     return {
       id: questionId,
       content: question.content,
       options: options.map((position) => question.options[position]!.content),
+      passage: opensGroup ? printedPassage(batch.snapshot, groupId, order) : null,
     };
   });
 }

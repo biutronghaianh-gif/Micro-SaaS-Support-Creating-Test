@@ -220,14 +220,33 @@ describe("thiếu hoặc sai", () => {
     expect(repeated.warnings.join()).toContain("Số câu bị lặp");
   });
 
-  it("đoạn văn giữa hai câu không dính vào đáp án D và được báo lại", () => {
+  it("đoạn văn giữa hai câu không dính vào đáp án D và được gắn với câu 2, 3", () => {
     const passage = "Read the following passage and answer questions 2 to 3.\nHanoi is the capital.";
     const text = exam(3, "\n1.A 2.A 3.A").replace("Câu 2:", `PHẦN II. ĐỌC HIỂU\n${passage}\nCâu 2:`);
     const { questions, warnings, unassigned } = parse(text);
     expect(contents(questions[0]!)).toEqual(["go", "goes", "going", "gone"]);
-    expect(unassigned).toEqual([{ line: 6, text: `PHẦN II. ĐỌC HIỂU\n${passage}` }]);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("Dòng 7 (sau câu 1)");
+    expect(parseExam(text).passages).toEqual([{ line: 7, text: passage, from: 1, to: 2, numbers: [2, 3] }]);
+    expect(unassigned).toEqual([{ line: 6, text: "PHẦN II. ĐỌC HIỂU" }]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("đoạn không ghi số câu thì gắn tới đoạn kế tiếp và nhắc kiểm tra", () => {
+    const text = exam(4, "\n1.A 2.A 3.A 4.A")
+      .replace("Câu 1:", "Môn: Anh\nRead the passage below.\nCâu 1:")
+      .replace("Câu 3:", "Đoạn trích dưới đây dành cho câu 3 và câu 4.\nCâu 3:");
+    const { passages, unassigned, exam: parsed } = parseExam(text);
+    expect(passages.map((p) => [p.from, p.to])).toEqual([[0, 1], [2, 3]]);
+    expect(unassigned).toEqual([]);
+    expect(parsed.exam_meta.detected_warnings).toHaveLength(1);
+    expect(parsed.exam_meta.detected_warnings[0]).toContain("tạm in kèm câu 1 đến 2");
+  });
+
+  it("dòng tên đề, môn, thời gian và ô họ tên không bị báo là chữ thừa", () => {
+    const { unassigned, meta } = parse(
+      `TRƯỜNG THPT A\nĐỀ KIỂM TRA\nMôn: Sử\nThời gian: 15 phút\nHọ và tên: ......\n${exam(1)}`,
+    );
+    expect(meta).toMatchObject({ title: "ĐỀ KIỂM TRA", subject: "Sử", duration_minutes: 15 });
+    expect(unassigned.map((u) => u.text)).toEqual(["TRƯỜNG THPT A"]);
   });
 
   it("phần tự luận đánh số lại từ 1 không làm hỏng bảng đáp án", () => {
